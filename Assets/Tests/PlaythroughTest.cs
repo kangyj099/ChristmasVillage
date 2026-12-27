@@ -253,7 +253,7 @@ public class PlaythroughTest
 
     /// <summary>걷는 동안 땅을 디딘 발이 제자리에 머무는지, 멈추면 서기로 돌아오는지 본다.</summary>
     [UnityTest, Timeout(40000)]
-    public IEnumerator FeetStayWherePlanted([Values("Player", "Npc_Rudolph")] string who)
+    public IEnumerator FeetStayWherePlanted([Values("Player", "Npc_Rudolph", "Npc_Cardigan")] string who)
     {
         Transform walker = GameObject.Find(who).transform;
         Animator body = walker.GetComponentInChildren<Animator>();
@@ -282,6 +282,84 @@ public class PlaythroughTest
         InputSystem.QueueStateEvent(keyboard, new KeyboardState());
         yield return Wait(0.5f);
         Assert.IsTrue(body.GetCurrentAnimatorStateInfo(0).IsName("Idle"), "멈추면 서 있어야 한다");
+    }
+
+    /// <summary>가디건이 마을을 한 바퀴 도는 동안 아무것에도 겹치지 않고, 눈 둔덕을 밟거나 멈춰 서지 않는지 본다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator CardiganStrollsAroundVillage()
+    {
+        Transform cardigan = GameObject.Find("Npc_Cardigan").transform;
+        Vector3 start = cardigan.position, before = start, checkedAt = start;
+        Assert.Less(Vector3.Distance(start, new Vector3(3.4f, 0f, -7f)), 1.5f, "처음에는 시작 자리에서 보이는 곳에 있어야 한다");
+        AssertOnScreen(start + Vector3.up, "가디건");
+        MovePlayer(new Vector2(0f, -12.5f));
+        string[] floors = { "Ground", "PathTiles", "Boundary" };
+        float farthest = 0f, walked = 0f, fastest = 0f, highest = 0f, lap = 0f;
+        bool isBack = false;
+        HashSet<int> sides = new();
+        for (int i = 1; !isBack; i++)
+        {
+            Assert.Less(i * FrameTime, 150f, "한 바퀴를 돌아와야 한다");
+            yield return null;
+            Vector3 at = cardigan.position;
+            Collider[] touching = Physics.OverlapCapsule(at + Vector3.up * 0.5f, at + Vector3.up * 1.35f, 0.3f, ~0, QueryTriggerInteraction.Collide);
+            foreach (Collider other in touching) Assert.IsTrue(other.transform == cardigan || floors.Contains(other.name), $"{at}에서 {other.name}에 겹친다");
+            foreach (RaycastHit hit in Physics.RaycastAll(at + Vector3.up, Vector3.down, 2f))
+                if (floors.Contains(hit.collider.name)) highest = Mathf.Max(highest, hit.point.y);
+            float step = Vector3.Distance(before, at);
+            (walked, fastest, before) = (walked + step, Mathf.Max(fastest, step / FrameTime), at);
+            farthest = Mathf.Max(farthest, Vector3.Distance(start, at));
+            sides.Add(Mathf.FloorToInt(Mathf.Atan2(at.x, at.z) / (Mathf.PI / 2f)));
+            if (i % 90 == 0)
+            {
+                Assert.Greater(Vector3.Distance(checkedAt, at), 0.5f, $"{at}에서 멈춰 있다");
+                checkedAt = at;
+            }
+            (isBack, lap) = (farthest > 10f && Vector3.Distance(start, at) < 0.6f, i * FrameTime);
+        }
+        Debug.Log($"[가디건] 한 바퀴 {walked:F1}m {lap:F0}초, 가장 빠를 때 {fastest:F2}m/s, 밟은 눈의 가장 높은 곳 {highest:F3}m");
+        Assert.AreEqual(4, sides.Count, "트리의 네 쪽을 모두 지나야 한다");
+        Assert.Less(fastest, 0.95f, "플레이어가 따라잡을 수 있어야 한다");
+        Assert.Less(highest, 0.05f, "눈 둔덕을 밟지 않아야 한다");
+    }
+
+    /// <summary>길 곳곳에서 말을 걸어, 가디건이 멈춰서 플레이어를 보고 끝나면 이어서 걷는지 본다. 앞을 막으면 비킬 때까지 기다린다.</summary>
+    [UnityTest, Timeout(100000)]
+    public IEnumerator CardiganStopsToTalk()
+    {
+        Transform cardigan = GameObject.Find("Npc_Cardigan").transform;
+        Npc npc = cardigan.GetComponent<Npc>();
+        for (int i = 0; i < 9; i++)
+        {
+            MovePlayer(new Vector2(0f, -12.5f));
+            yield return Wait(9f);
+            Vector3 behind = cardigan.position - cardigan.forward * 1.1f;
+            MovePlayer(new Vector2(behind.x, behind.z));
+            yield return Wait(0.2f);
+            yield return Tap("TalkButton");
+            Assert.AreEqual("메리 크리스마스야", Line());
+            Vector3 stoppedAt = cardigan.position;
+            yield return Wait(1.2f);
+            Assert.Less(Vector3.Distance(stoppedAt, cardigan.position), 0.01f, "말하는 동안 멈춰야 한다");
+            Assert.Less(Vector3.Angle(cardigan.forward, Flat(player.position - cardigan.position)), 5f, "플레이어를 봐야 한다");
+            yield return Shot("talk_cardigan_" + i);
+            AssertSpeakerSeen("Npc_Cardigan");
+            yield return Tap("CloseArea");
+            yield return Wait(3f);
+            Assert.Greater(Vector3.Distance(stoppedAt, cardigan.position), 0.8f, $"{stoppedAt}에서 이어서 걸어야 한다");
+        }
+
+        Vector3 ahead = cardigan.position + npc.RestFacing * Vector3.forward * 1.8f;
+        MovePlayer(new Vector2(ahead.x, ahead.z));
+        yield return Wait(5f);
+        Vector3 blockedAt = cardigan.position, playerAt = player.position;
+        yield return Wait(5f);
+        Assert.Less(Vector3.Distance(blockedAt, cardigan.position), 0.01f, "앞이 막히면 기다려야 한다");
+        Assert.Less(Vector3.Distance(playerAt, player.position), 0.01f, "플레이어를 밀지 않아야 한다");
+        Assert.Greater(Flat(player.position - cardigan.position).magnitude, 0.7f, "플레이어와 겹치지 않아야 한다");
+        MovePlayer(new Vector2(0f, -12.5f));
+        yield return Wait(4f);
+        Assert.Greater(Vector3.Distance(blockedAt, cardigan.position), 1f, "비켜 주면 다시 걸어야 한다");
     }
 
     /// <summary>나무와 집, 마을 끝을 화면을 돌리며 걷는 동안, 캐릭터가 늘 화면 안에 있고 카메라가 한 장 사이에 튀지 않는지 본다.</summary>

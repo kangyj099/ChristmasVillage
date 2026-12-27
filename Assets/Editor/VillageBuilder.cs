@@ -36,6 +36,13 @@ public static class VillageBuilder
     const int PaperBorder = 50, ButtonBorder = 45, RowBorder = 26; // 늘이지 않는 모서리 (화면 기준 길이)
     const int SeeThroughLayer = 2; // Ignore Raycast. 사람과 수레처럼 카메라가 비켜 가지 않아도 되는 것.
 
+    /// <summary>가디건이 거니는 길 (x, z). 루돌프가 도는 원 바깥으로 마을을 한 바퀴 돈다. 집, 나무, 가로등, 선물에서 45cm 넘게 떨어지고 높은 눈 둔덕을 비켜 간다.</summary>
+    static readonly Vector2[] CardiganRoute =
+    {
+        new(3.4f, -7f), new(0f, -8.2f), new(-4.4f, -7.8f), new(-4.9f, -4.6f), new(-6.2f, -2.4f), new(-8f, -0.2f), new(-8.1f, 2f), new(-7.6f, 4f), new(-5.2f, 4.6f),
+        new(-3.2f, 6.5f), new(0.4f, 6.9f), new(4.4f, 7f), new(7.4f, 5.2f), new(8.6f, 2.6f), new(8.2f, -0.5f), new(6.6f, -2.6f), new(4.9f, -4.5f), new(4f, -5.8f),
+    };
+
     static Font font;
 
     [MenuItem("Christmas Village/회색 상자 마을 다시 만들기")]
@@ -104,13 +111,14 @@ public static class VillageBuilder
 
         GameObject tree = Place(Prefab("Npc_Tree", MakeTreeNpc), null, 0f, 0f, 0f);
         Set(tree.GetComponent<Npc>(), ("dialogue", treeTalk));
-        GameObject cardigan = Place(Prefab("Npc_Cardigan", MakeCardiganNpc), null, 3.4f, -7f, 200f);
+        GameObject cardigan = Place(Prefab("Npc_Cardigan", MakeCardiganNpc), null, CardiganRoute[0].x, CardiganRoute[0].y, 200f);
         Set(cardigan.GetComponent<Npc>(), ("dialogue", cardiganTalk));
         GameObject rudolph = Place(Prefab("Npc_Rudolph", MakeRudolphNpc), null, 4.5f, 0f, 180f);
         Set(rudolph.GetComponent<Npc>(), ("dialogue", rudolphTalk));
         GameObject cart = Place(Prefab("GiftCart", MakeCart), null, 4.5f, 1.6f, 180f);
 
         GameObject player = Place(Prefab("Player", MakePlayer), null, 0f, -11f, 0f);
+        Set(cardigan.GetComponent<Stroll>(), ("player", player.transform), ("route", CardiganRoute));
 
         Camera camera = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         camera.gameObject.AddComponent<AudioListener>();
@@ -197,7 +205,9 @@ public static class VillageBuilder
         Wear(person, "SnowmanCardigan");
         person.parent.gameObject.AddComponent<StandOnGround>();
         Capsule(root, 0.3f, 1.65f);
+        Kinematic(root);
         root.AddComponent<Npc>();
+        root.AddComponent<Stroll>();
     }
 
     static void MakeRudolphNpc(GameObject root)
@@ -788,6 +798,11 @@ public static class VillageBuilder
             {
                 property.arraySize = many.Length;
                 for (int i = 0; i < many.Length; i++) property.GetArrayElementAtIndex(i).objectReferenceValue = many[i];
+            }
+            else if (value is Vector2[] places)
+            {
+                property.arraySize = places.Length;
+                for (int i = 0; i < places.Length; i++) property.GetArrayElementAtIndex(i).vector2Value = places[i];
             }
             else property.objectReferenceValue = (Object)value;
         }

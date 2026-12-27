@@ -30,7 +30,7 @@ public class RudolphPatrol : MonoBehaviour
 
     void Update()
     {
-        if (npc.IsTalking || IsBlocked()) return;
+        if (npc.IsTalking || npc.IsAhead(player.position, stopDistance)) return;
         walked += speed * Time.deltaTime;
         Place();
     }
@@ -40,12 +40,6 @@ public class RudolphPatrol : MonoBehaviour
         transform.position = PointAt(walked);
         npc.RestFacing = FacingAt(walked);
         cart.SetPositionAndRotation(PointAt(walked - cartGap), FacingAt(walked - cartGap));
-    }
-
-    bool IsBlocked()
-    {
-        Vector3 toPlayer = player.position - transform.position;
-        return toPlayer.magnitude < stopDistance && Vector3.Dot(toPlayer, npc.RestFacing * Vector3.forward) > 0f;
     }
 
     /// <summary>원을 따라 distance미터 걸어간 자리.</summary>

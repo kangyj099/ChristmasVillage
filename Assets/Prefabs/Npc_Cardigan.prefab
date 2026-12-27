@@ -10,7 +10,9 @@ GameObject:
   m_Component:
   - component: {fileID: 4289709009095311685}
   - component: {fileID: 9163188594733516107}
+  - component: {fileID: 6194688281096437545}
   - component: {fileID: 1454433731614385516}
+  - component: {fileID: 335409763239287965}
   m_Layer: 2
   m_Name: Npc_Cardigan
   m_TagString: Untagged
@@ -57,6 +59,33 @@ CapsuleCollider:
   m_Height: 1.65
   m_Direction: 1
   m_Center: {x: 0, y: 0.825, z: 0}
+--- !u!54 &6194688281096437545
+Rigidbody:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3646844546580531019}
+  serializedVersion: 5
+  m_Mass: 1
+  m_LinearDamping: 0
+  m_AngularDamping: 0.05
+  m_CenterOfMass: {x: 0, y: 0, z: 0}
+  m_InertiaTensor: {x: 1, y: 1, z: 1}
+  m_InertiaRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_IncludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ExcludeLayers:
+    serializedVersion: 2
+    m_Bits: 0
+  m_ImplicitCom: 1
+  m_ImplicitTensor: 1
+  m_UseGravity: 1
+  m_IsKinematic: 1
+  m_Interpolate: 0
+  m_Constraints: 0
+  m_CollisionDetection: 0
 --- !u!114 &1454433731614385516
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -71,6 +100,24 @@ MonoBehaviour:
   m_EditorClassIdentifier: ChristmasVillage::Npc
   dialogue: {fileID: 0}
   turnSpeed: 240
+--- !u!114 &335409763239287965
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 3646844546580531019}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 69c6e1184a24b9c4a8c50cceecb914b7, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: ChristmasVillage::Stroll
+  player: {fileID: 0}
+  route: []
+  speed: 0.6
+  turnSpeed: 90
+  arriveDistance: 0.4
+  stopDistance: 1.2
 --- !u!1 &5496387909122980272
 GameObject:
   m_ObjectHideFlags: 0

@@ -38,6 +38,13 @@ public class Npc : MonoBehaviour
     /// <summary>몸 겉면까지의 거리. 덩치가 큰 캐릭터도 겉에서 말을 걸 수 있게 한다.</summary>
     public float DistanceTo(Vector3 point) => Vector3.Distance(point, body.ClosestPoint(point));
 
+    /// <summary>나아가는 쪽 앞에 point가 가까이 있는지.</summary>
+    public bool IsAhead(Vector3 point, float distance)
+    {
+        Vector3 toPoint = point - transform.position;
+        return toPoint.magnitude < distance && Vector3.Dot(toPoint, RestFacing * Vector3.forward) > 0f;
+    }
+
     public void Talk(Transform player, Inventory inventory, DialogueWindow window)
     {
         listener = player;
