@@ -22,6 +22,7 @@ public class PlaythroughTest
 
     Touchscreen touch;
     Keyboard keyboard;
+    Gamepad pad;
     Transform player;
     Inventory inventory;
     EndingSequence ending;
@@ -54,6 +55,8 @@ public class PlaythroughTest
     {
         InputSystem.RemoveDevice(touch);
         InputSystem.RemoveDevice(keyboard);
+        if (pad != null) InputSystem.RemoveDevice(pad);
+        pad = null;
         Time.captureDeltaTime = 0f;
     }
 
@@ -235,10 +238,7 @@ public class PlaythroughTest
         Assert.AreEqual(0, inventory.Items.Count);
 
         // 플레이어가 앞을 막아서 멈춘 것과 구별되도록 비켜선다.
-        CharacterController body = player.GetComponent<CharacterController>();
-        body.enabled = false;
-        player.position = new Vector3(0f, 0.1f, -11f);
-        body.enabled = true;
+        MovePlayer(new Vector2(0f, -11f));
         Vector3 before = rudolph.position;
         yield return Wait(2f);
         Assert.Greater(Vector3.Distance(before, rudolph.position), 1f, "다시 걸어야 한다");
@@ -284,23 +284,85 @@ public class PlaythroughTest
         Assert.IsTrue(body.GetCurrentAnimatorStateInfo(0).IsName("Idle"), "멈추면 서 있어야 한다");
     }
 
+    /// <summary>나무와 집, 마을 끝을 화면을 돌리며 걷는 동안, 캐릭터가 늘 화면 안에 있고 카메라가 한 장 사이에 튀지 않는지 본다.</summary>
+    [UnityTest, Timeout(100000)]
+    public IEnumerator CameraKeepsPlayerInView([Values("pine", "betweenPines", "behindHouse", "houseCorner", "edge", "treeNpc")] string place, [Values(-60f, 0f, 60f)] float turn)
+    {
+        // 걷기 시작하는 자리와 걷는 방향
+        (Vector2 at, float way) = place switch
+        {
+            "pine" => (new Vector2(-12.3f, -2.5f), 90f),
+            "betweenPines" => (new Vector2(-3.9f, 10.4f), 90f),
+            "behindHouse" => (new Vector2(-12.9f, -2f), 0f),
+            "houseCorner" => (new Vector2(8.6f, 2.6f), 90f),
+            "edge" => (new Vector2(-3.3f, -13f), 90f),
+            _ => (new Vector2(-3f, 2f), 90f),
+        };
+        pad = InputSystem.AddDevice<Gamepad>();
+        MovePlayer(at);
+        Animator body = player.GetComponentInChildren<Animator>();
+        body.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        Transform head = body.GetComponentsInChildren<Transform>().First(bone => bone.name == "J_Bip_C_Head"), hips = body.GetComponentsInChildren<Transform>().First(bone => bone.name == "J_Bip_C_Hips");
+        yield return Wait(2f);
+
+        Transform view = Camera.main.transform;
+        LayerMask walls = ~(1 << LayerMask.NameToLayer("Ignore Raycast"));
+        Pose before = CameraPose();
+        Vector3 stoodAt = player.position;
+        Vector2 finger = new(Screen.width * 0.6f, Screen.height * 0.6f);
+        float farthestStep = 0f, widestTurn = 0f, hiddenFor = 0f, longestHidden = 0f, steepest = 0f;
+        List<float> turnedAt = new(); // 오르다가 내리거나 내리다가 오르기 시작한 때
+        bool wasRising = false;
+        Touch(UnityEngine.InputSystem.TouchPhase.Began, finger);
+        for (float t = 0f; t < 12f; t += FrameTime)
+        {
+            finger.x += turn / 180f * Screen.width * FrameTime; // 화면 너비만큼 끌면 반 바퀴 돈다.
+            Touch(UnityEngine.InputSystem.TouchPhase.Moved, finger);
+            // 카메라가 돌아도 정한 방향으로 걷는다. 뒤의 절반은 왔던 길로 돌아간다.
+            float heading = (way + (t < 6f ? 0f : 180f) - view.eulerAngles.y) * Mathf.Deg2Rad;
+            InputSystem.QueueStateEvent(pad, new GamepadState { leftStick = new Vector2(Mathf.Sin(heading), Mathf.Cos(heading)) });
+            yield return null;
+
+            Pose now = CameraPose();
+            AssertOnScreen(head.position + Vector3.up * 0.2f, "머리");
+            AssertOnScreen(head.position, "머리");
+            AssertOnScreen(hips.position, "몸통");
+            AssertHeadNotCut();
+            farthestStep = Mathf.Max(farthestStep, Vector3.Distance(now.position - before.position, player.position - stoodAt));
+            widestTurn = Mathf.Max(widestTurn, Quaternion.Angle(before.rotation, now.rotation));
+            steepest = Mathf.Max(steepest, view.eulerAngles.x > 180f ? 0f : view.eulerAngles.x);
+            float rose = Mathf.DeltaAngle(before.rotation.eulerAngles.x, now.rotation.eulerAngles.x);
+            if (Mathf.Abs(rose) > 0.05f && rose > 0f != wasRising)
+            {
+                wasRising = rose > 0f;
+                turnedAt.Add(t);
+            }
+            hiddenFor = Physics.Linecast(head.position, now.position, walls, QueryTriggerInteraction.Ignore) ? hiddenFor + FrameTime : 0f;
+            longestHidden = Mathf.Max(longestHidden, hiddenFor);
+            (before, stoodAt) = (now, player.position);
+        }
+        Touch(UnityEngine.InputSystem.TouchPhase.Ended, finger);
+        InputSystem.QueueStateEvent(pad, new GamepadState());
+        Debug.Log($"[카메라] {place} {turn} 한 장에 옮긴 거리 {farthestStep:F2} 돈 각도 {widestTurn:F1} 가장 가파른 각도 {steepest:F0} 가장 오래 가린 시간 {longestHidden:F2} 오르내림이 바뀐 때 {string.Join(" ", turnedAt.Select(at => at.ToString("F1")))}");
+        Assert.Less(farthestStep, 0.6f, "카메라가 튄다");
+        Assert.Less(widestTurn, 8f, "카메라 각도가 튄다");
+        Assert.Less(longestHidden, 1.5f, "가린 채로 두면 안 된다");
+        for (int i = 2; i < turnedAt.Count; i++) Assert.Greater(turnedAt[i] - turnedAt[i - 2], 1f, "오르내리며 떨리면 안 된다");
+    }
+
     /// <summary>한자리에 서 있어도 루돌프와 수레에 끼이거나 밀려 올라가지 않는지 본다.</summary>
     [UnityTest, Timeout(40000)]
     public IEnumerator StandingInRudolphsWayIsSafe()
     {
         Transform rudolph = GameObject.Find("Npc_Rudolph").transform;
-        CharacterController body = player.GetComponent<CharacterController>();
-        body.enabled = false;
-        player.position = new Vector3(0f, 0.1f, -4.5f);
-        body.enabled = true;
+        MovePlayer(new Vector2(0f, -4.5f));
         yield return Wait(20f);
         Vector3 blockedAt = rudolph.position;
         yield return Wait(1f);
         Assert.AreEqual(blockedAt, rudolph.position, "앞이 막히면 기다려야 한다");
 
-        body.enabled = false;
-        player.position = rudolph.position - rudolph.forward * 0.8f + Vector3.up * 0.1f;
-        body.enabled = true;
+        Vector3 behind = rudolph.position - rudolph.forward * 0.8f;
+        MovePlayer(new Vector2(behind.x, behind.z));
         for (float t = 0f; t < 30f; t += Time.deltaTime)
         {
             Assert.Less(player.position.y, 0.4f, "수레 위로 올라가면 안 된다");
@@ -326,11 +388,8 @@ public class PlaythroughTest
             "behindHouse" => new(-12.9f, 1f),
             _ => new(-7.9f, 1.9f),
         };
-        CharacterController body = player.GetComponent<CharacterController>();
-        body.enabled = false;
-        player.position = new Vector3(at.x, 0.1f, at.y);
-        body.enabled = true;
-        yield return Wait(0.3f);
+        MovePlayer(at);
+        yield return Wait(3f); // 카메라가 가린 것을 넘겨다보려고 올라가는 것을 기다린다.
         Choice yes = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0];
         inventory.Add(yes.Gift);
         Pose cameraBefore = CameraPose();
@@ -518,10 +577,7 @@ public class PlaythroughTest
     [UnityTest, Timeout(60000)]
     public IEnumerator VillageComesBackWhenInterrupted([Values(false, true)] bool wholeObject)
     {
-        CharacterController body = player.GetComponent<CharacterController>();
-        body.enabled = false;
-        player.position = new Vector3(-12.9f, 0.1f, 1f);
-        body.enabled = true;
+        MovePlayer(new Vector2(-12.9f, 1f));
         yield return Wait(0.3f);
         ItemData match = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0].Gift;
         inventory.Add(match);
@@ -548,6 +604,14 @@ public class PlaythroughTest
             Assert.AreEqual("Village", blocker.Look.sharedMaterial.name, "숨긴 것이 돌아와야 한다");
             Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.On, blocker.Look.shadowCastingMode, "숨긴 것이 돌아와야 한다");
         }
+    }
+
+    void MovePlayer(Vector2 at)
+    {
+        CharacterController body = player.GetComponent<CharacterController>();
+        body.enabled = false;
+        player.position = new Vector3(at.x, 0.1f, at.y);
+        body.enabled = true;
     }
 
     static Pose CameraPose() => new(Camera.main.transform.position, Camera.main.transform.rotation);

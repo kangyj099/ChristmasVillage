@@ -1,6 +1,6 @@
 using UnityEngine;
 
-/// <summary>플레이어를 뒤에서 따라가는 카메라. 사이에 벽이나 나무가 있으면 앞으로 당겨 온다. 대화할 때는 두 사람을, 성냥을 쓸 때는 캐릭터의 눈으로 본다.</summary>
+/// <summary>플레이어를 뒤에서 따라가는 카메라. 사이에 벽이나 나무가 있으면 위로 올라가 넘겨다본다. 대화할 때는 두 사람을, 성냥을 쓸 때는 캐릭터의 눈으로 본다.</summary>
 [RequireComponent(typeof(Camera))]
 public class FollowCamera : MonoBehaviour
 {
@@ -17,6 +17,19 @@ public class FollowCamera : MonoBehaviour
     [Tooltip("가림을 살피는 공의 반지름 (미터)")]
     [SerializeField] float probeRadius = 0.25f;
     [SerializeField] LayerMask blockers;
+    [Header("집이나 나무에 가릴 때. 캐릭터를 가운데 두고 위로 올라가고, 다 올라가도 가리면 다가간다.")]
+    [Tooltip("올라가는 가장 가파른 각도 (도)")]
+    [SerializeField] float highestPitch = 70f; // [임시]
+    [Tooltip("가리지 않는 각도를 찾을 때 올려 보는 간격 (도)")]
+    [SerializeField] float pitchStep = 5f;
+    [Tooltip("발에서 가슴까지의 높이. 여기가 보이는지 살피고, 다가갈수록 여기에 가까운 곳을 본다. (미터)")]
+    [SerializeField] float chestHeight = 1.2f;
+    [Tooltip("캐릭터에게 가장 가까이 다가간 거리 (미터)")]
+    [SerializeField] float closestDistance = 1.2f; // [임시]
+    [Tooltip("옮겨 가는 데 걸리는 시간. 작을수록 빠르다. (초)")]
+    [SerializeField] float dodgeTime = 0.35f; // [임시]
+    [Tooltip("가림이 풀린 뒤 이만큼 기다렸다가 돌아온다. 나무 사이를 걸을 때 오르내리지 않게 한다. (초)")]
+    [SerializeField] float returnDelay = 0.8f; // [임시]
     [Header("대화할 때. 플레이어의 어깨 뒤에서 두 사람을 비스듬히 본다.")]
     [Tooltip("두 사람을 잇는 줄에서 옆으로 비킨 각도 (도). 앞의 것이 막히면 다음 것을 쓴다.")]
     [SerializeField] float[] talkSides = { 35f, 60f, 90f, 120f };
@@ -45,6 +58,9 @@ public class FollowCamera : MonoBehaviour
     [SerializeField] float eyeTurnSpeed = 240f;
 
     float yaw;
+    float lift, liftGoal, liftSpeed; // 사용자가 정한 각도에 더한 각도
+    float room, roomGoal, roomSpeed; // 캐릭터와의 거리
+    float clearFor;
     float groundHeight;
     bool throughEyes;
     float eyeBlend;
@@ -82,6 +98,7 @@ public class FollowCamera : MonoBehaviour
         fieldOfView = lens.fieldOfView;
         (yaw, groundHeight) = (target.eulerAngles.y, target.position.y);
         yawBefore = yaw;
+        room = roomGoal = distance;
     }
 
     public void Turn(Vector2 dragPixels)
@@ -141,11 +158,16 @@ public class FollowCamera : MonoBehaviour
         else if (Mathf.DeltaAngle(yaw, eyeYaw) == 0f) eyeBlend = Mathf.MoveTowards(eyeBlend, 1f, Time.deltaTime / eyeTime);
         if (eyeBlend == 0f) yaw = Mathf.MoveTowardsAngle(yaw, throughEyes ? eyeYaw : yawBefore, eyeTurnSpeed * Time.deltaTime);
 
+        // 성냥 장면에서는 올라간 각도와 거리를 그대로 두어, 끝나면 처음 자리로 돌아온다.
+        if (IsBack) DodgeBlockers();
+        float walkPitch = LiftedPitch(lift);
+        float walkRoom = IsBack ? room : Mathf.Min(room, ClearRoom(walkPitch));
+
         float talk = Mathf.SmoothStep(0f, 1f, talkBlend);
-        float groundPitch = Mathf.Lerp(pitch, talkPitch, talk);
-        Vector3 focus = Vector3.Lerp(Feet + Vector3.up * focusHeight, talkFocus, talk);
+        float groundPitch = Mathf.Lerp(walkPitch, talkPitch, talk);
+        Vector3 focus = Vector3.Lerp(Feet + Vector3.up * Mathf.Lerp(chestHeight, focusHeight, walkRoom / distance), talkFocus, talk);
         Vector3 back = Quaternion.Euler(groundPitch, yaw, 0f) * Vector3.back;
-        Vector3 position = focus + back * RoomBehind(focus, back, Mathf.Lerp(distance, talkRoom, talk));
+        Vector3 position = focus + back * (talk == 0f ? walkRoom : Mathf.Lerp(walkRoom, RoomBehind(focus, back, talkRoom), talk));
 
         // 앞의 3/4 동안 머리 위까지 가고, 뒤의 절반 동안 눈높이로 내려간다.
         float forward = Mathf.SmoothStep(0f, 1f, eyeBlend / 0.75f), down = Closeness;
@@ -154,7 +176,38 @@ public class FollowCamera : MonoBehaviour
         position = Vector3.Lerp(position, overHead, forward);
         position.y = Mathf.Lerp(position.y, target.position.y + eyeHeight, down);
         lens.fieldOfView = Mathf.Lerp(fieldOfView, eyeFieldOfView, down);
-        transform.SetPositionAndRotation(position, Quaternion.Euler(Mathf.Lerp(groundPitch, eyePitch, down), yaw, 0f));
+        // 가파르게 내려다보던 중이었으면 머리 위에 닿기 전에 각도를 낮춘다. 그대로 지나가면 머리 안쪽이 비친다.
+        float eyeward = Mathf.Lerp(Mathf.Lerp(groundPitch, pitch, forward), eyePitch, down);
+        transform.SetPositionAndRotation(position, Quaternion.Euler(eyeward, yaw, 0f));
+    }
+
+    /// <summary>캐릭터가 가리면 위로 올라가고, 풀리면 잠깐 기다렸다가 돌아온다.</summary>
+    void DodgeBlockers()
+    {
+        float seen = pitch;
+        while (ClearRoom(seen) < distance && seen < highestPitch) seen = Mathf.Min(seen + pitchStep, highestPitch);
+        // 덜 가린다고 조금씩 내려오면 나무 사이에서 오르내린다. 사용자가 보던 각도에서 다 보일 때만 내려온다.
+        float wantedLift = seen == pitch ? 0f : Mathf.Max(liftGoal, seen - pitch);
+        float wantedRoom = ClearRoom(LiftedPitch(wantedLift));
+
+        if (wantedLift >= liftGoal && wantedRoom <= roomGoal) clearFor = 0f;
+        else clearFor += Time.deltaTime;
+        bool canReturn = clearFor >= returnDelay;
+        liftGoal = canReturn ? wantedLift : Mathf.Max(liftGoal, wantedLift);
+        roomGoal = canReturn ? wantedRoom : Mathf.Min(roomGoal, wantedRoom);
+
+        lift = Mathf.SmoothDamp(lift, liftGoal, ref liftSpeed, dodgeTime);
+        room = Mathf.SmoothDamp(room, roomGoal, ref roomSpeed, dodgeTime);
+    }
+
+    float LiftedPitch(float by) => Mathf.Min(pitch + by, Mathf.Max(pitch, highestPitch));
+
+    /// <summary>이 각도로 물러날 때 가슴이 가리지 않고 보이는 가장 먼 거리. 머리에 닿지 않게 closestDistance보다는 멀다.</summary>
+    float ClearRoom(float atPitch)
+    {
+        // 거리가 달라지면 보는 높이도 달라져, 카메라는 가슴에서 뻗은 이 곧은 줄 위를 오간다.
+        Vector3 line = Quaternion.Euler(atPitch, yaw, 0f) * Vector3.back + Vector3.up * ((focusHeight - chestHeight) / distance);
+        return Mathf.Max(RoomBehind(Feet + Vector3.up * chestHeight, line.normalized, distance * line.magnitude) / line.magnitude, closestDistance);
     }
 
     /// <summary>가리는 것 없이 카메라가 물러날 수 있는 거리.</summary>
