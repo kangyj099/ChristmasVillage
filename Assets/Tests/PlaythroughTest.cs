@@ -1,0 +1,750 @@
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.LowLevel;
+using UnityEngine.SceneManagement;
+using UnityEngine.TestTools;
+using UnityEngine.UI;
+
+/// <summary>손가락 터치를 흉내 내어 시작부터 성냥을 쓰는 장면까지 플레이한다. 실행 인자 -shotDir을 주면 화면을 찍어 둔다.</summary>
+public class PlaythroughTest
+{
+    const float FrameTime = 1f / 30f;
+    const int ShotHeight = 900;
+    const float BiggestHead = 0.33f; // 앞으로 커질 머리와 머리카락까지 넉넉히 잡은 반지름 (미터)
+    static readonly string[] YesReplies = { "네가 있어서 올해가 따듯했던 거구나", "네 덕분에 세상이 조금 덜 차가워졌어", "내년에도 잘 부탁해", "그렇구나, 고마워" };
+    static readonly string[] NoReplies = { "그럼 한 바퀴 돌고 올게. 다시 생각해 봐.", "솔직하네. 내년엔 착하게 살자!", "괜찮아, 올해 아직 남았어." };
+
+    Touchscreen touch;
+    Keyboard keyboard;
+    Transform player;
+    Inventory inventory;
+    EndingSequence ending;
+
+    [UnitySetUp]
+    public IEnumerator Open()
+    {
+        Application.runInBackground = true;
+        InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
+        InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
+        Time.captureDeltaTime = FrameTime;
+        touch = InputSystem.AddDevice<Touchscreen>();
+        keyboard = InputSystem.AddDevice<Keyboard>();
+        yield return SceneManager.LoadSceneAsync("Village");
+        yield return null;
+        player = UnityEngine.Object.FindFirstObjectByType<PlayerController>().transform;
+        inventory = player.GetComponent<Inventory>();
+        ending = UnityEngine.Object.FindFirstObjectByType<EndingSequence>();
+        Camera.main.aspect = ShotWidth / (float)ShotHeight; // 시험 창은 휴대폰보다 좁다.
+
+        Assert.IsNotNull(Find("OpeningCover"), "처음에는 단색이 화면을 덮어야 한다");
+        yield return GoBack();
+        Assert.IsNotNull(Find("OpeningCover"));
+        Assert.IsNull(Find("QuitPanel"), "시작 화면에서는 뒤로 가기를 무시해야 한다");
+        yield return Until(() => Find("OpeningCover") == null, 3f, "덮은 색이 사라져야 한다");
+    }
+
+    [TearDown]
+    public void Close()
+    {
+        InputSystem.RemoveDevice(touch);
+        InputSystem.RemoveDevice(keyboard);
+        Time.captureDeltaTime = 0f;
+    }
+
+    [UnityTest, Timeout(100000)]
+    public IEnumerator TouchFromStartToMatch()
+    {
+        yield return Wait(0.5f);
+        yield return Shot("01_start");
+
+        yield return WalkTo("Npc_Cardigan");
+        yield return Tap("TalkButton");
+        Assert.AreEqual("메리 크리스마스야", Line());
+        yield return Wait(1f);
+        AssertSpeakerSeen("Npc_Cardigan");
+        yield return Shot("02_cardigan");
+        yield return Tap("CloseArea");
+        Assert.IsNull(Find("DialoguePanel"), "대화창이 닫혀야 한다");
+
+        yield return WalkTo("Npc_Tree");
+        yield return Tap("TalkButton");
+        Assert.AreEqual("크리스마스에는 축복을", Line());
+        yield return Wait(1.2f);
+        Transform tree = GameObject.Find("Npc_Tree").transform;
+        Assert.Less(Vector3.Angle(tree.forward, Flat(player.position - tree.position)), 5f, "트리가 플레이어를 돌아봐야 한다");
+        AssertSpeakerSeen("Npc_Tree");
+        yield return Shot("03_tree");
+        yield return Tap("CloseArea");
+        yield return Wait(1.2f);
+        Assert.Less(Vector3.Angle(tree.forward, Vector3.forward), 5f, "대화가 끝나면 다시 등을 보여야 한다");
+
+        HashSet<string> heard = new();
+        for (int i = 0; i < 12; i++)
+        {
+            yield return AskRudolph();
+            if (i == 0)
+            {
+                Vector3 before = GameObject.Find("Npc_Rudolph").transform.position;
+                yield return Wait(1f);
+                Assert.AreEqual(before, GameObject.Find("Npc_Rudolph").transform.position, "대화 중에는 멈춰야 한다");
+                yield return Shot("04_rudolph");
+            }
+            yield return Tap("Choice2");
+            CollectionAssert.Contains(NoReplies, Line());
+            heard.Add(Line());
+            yield return Tap("CloseArea");
+        }
+        Assert.Greater(heard.Count, 1, "\"아니\"의 대답이 섞여 나와야 한다");
+        Assert.AreEqual(0, inventory.Items.Count);
+
+        heard.Clear();
+        for (int i = 0; i < 12; i++)
+        {
+            yield return AskRudolph();
+            yield return Tap("Choice1");
+            CollectionAssert.Contains(YesReplies, Line());
+            heard.Add(Line());
+            if (i == 0) yield return Shot("05_yes");
+            yield return Tap("CloseArea");
+            Assert.AreEqual(1, inventory.Items.Count, "성냥은 갖고 있지 않을 때만 준다");
+            if (i > 0)
+            {
+                Assert.IsNull(Find("ItemNotice"), "받지 않았으면 알림도 없다");
+                continue;
+            }
+            yield return Wait(0.3f);
+            Assert.AreEqual("성냥을 받았다", Find("Message").GetComponent<Text>().text);
+            yield return Shot("05b_notice");
+            yield return Wait(5f);
+            Assert.IsNull(Find("ItemNotice"), "알림은 잠깐만 떠야 한다");
+            Assert.AreEqual(Vector3.one, Find("BagButton").localScale);
+        }
+        Assert.Greater(heard.Count, 1, "\"응\"의 대답이 섞여 나와야 한다");
+
+        yield return UseMatch(true);
+        yield return AskRudolph();
+        yield return Tap("Choice1");
+        yield return Tap("CloseArea");
+        Assert.AreEqual(1, inventory.Items.Count, "쓴 뒤에는 다시 받을 수 있다");
+        yield return null;
+        Assert.IsNotNull(Find("ItemNotice"), "다시 받으면 다시 알린다");
+        yield return UseMatch(false);
+        Assert.IsNull(Find("ItemNotice"), "가방을 열면 안내가 끝난다");
+        Assert.AreEqual(Vector3.one, Find("BagButton").localScale);
+    }
+
+    [UnityTest, Timeout(40000)]
+    public IEnumerator DragTurnsCameraAndKeyboardWorks()
+    {
+        Transform view = Camera.main.transform;
+        float yaw = view.eulerAngles.y;
+        Vector2 at = new(Screen.width * 0.6f, Screen.height * 0.6f);
+        Touch(UnityEngine.InputSystem.TouchPhase.Began, at);
+        yield return null;
+        for (int i = 0; i < 10; i++)
+        {
+            at.x += Screen.width * 0.02f;
+            Touch(UnityEngine.InputSystem.TouchPhase.Moved, at);
+            yield return null;
+        }
+        Touch(UnityEngine.InputSystem.TouchPhase.Ended, at);
+        yield return Wait(0.2f);
+        Assert.Greater(Mathf.Abs(Mathf.DeltaAngle(yaw, view.eulerAngles.y)), 20f, "끌면 카메라가 돌아야 한다");
+
+        Vector3 start = player.position;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+        yield return Wait(1f);
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+        Assert.Greater(Vector3.Distance(start, player.position), 1.4f, "W로 걸어야 한다");
+
+        yield return WalkTo("Npc_Rudolph");
+        yield return Press(Key.E);
+        Assert.AreEqual("올 한해 착하게 살았니?", Line());
+        yield return Press(Key.E);
+        Assert.IsNotNull(Find("DialoguePanel"), "고르기 전에는 닫히지 않아야 한다");
+        yield return Press(Key.Enter);
+        CollectionAssert.Contains(YesReplies, Line());
+        yield return Press(Key.E);
+        Assert.IsNull(Find("DialoguePanel"));
+        Assert.AreEqual(1, inventory.Items.Count);
+    }
+
+    /// <summary>안드로이드의 뒤로 가기는 Esc 키로 들어온다. 끝낼지 묻고, "응"을 골라야만 끝나는지 본다.</summary>
+    [UnityTest, Timeout(40000)]
+    public IEnumerator BackKeyAsksBeforeQuitting()
+    {
+        int quits = 0;
+        UnityEngine.Object.FindFirstObjectByType<QuitWindow>().Quit = () => quits++;
+        yield return WalkTo("Npc_Cardigan");
+        Assert.IsNotNull(Find("TalkButton"));
+
+        yield return GoBack();
+        Assert.IsNotNull(Find("QuitPanel"), "끝낼지 물어야 한다");
+        Assert.Less(Vector2.Distance(Center(Find("QuitPaper")), new Vector2(Screen.width, Screen.height) / 2f), 2f, "화면 가운데에 떠야 한다");
+        Assert.IsNull(Find("TalkButton"), "묻는 동안에는 말을 걸 수 없어야 한다");
+        Assert.IsNull(Find("BagButton"), "묻는 동안에는 가방을 열 수 없어야 한다");
+        yield return Shot("quit_window");
+        Vector3 stoodAt = player.position;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
+        yield return Wait(0.5f);
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+        Assert.Less(Flat(player.position - stoodAt).magnitude, 0.02f, "묻는 동안에는 걷지 않아야 한다");
+        yield return Press(Key.E);
+        Assert.IsNotNull(Find("QuitPanel"), "말 걸기 키로는 닫히지 않아야 한다");
+        Assert.IsNull(Find("DialoguePanel"), "묻는 동안에는 말을 걸 수 없어야 한다");
+
+        yield return GoBack();
+        Assert.IsNull(Find("QuitPanel"), "한 번 더 누르면 닫혀야 한다");
+        Assert.IsNotNull(Find("BagButton"), "다시 돌아다닐 수 있어야 한다");
+        yield return GoBack();
+        yield return Tap("QuitNo");
+        Assert.IsNull(Find("QuitPanel"), "아니를 고르면 닫혀야 한다");
+        Assert.AreEqual(0, quits, "응을 고르기 전에는 끝나지 않아야 한다");
+
+        yield return Tap("TalkButton");
+        Assert.AreEqual("메리 크리스마스야", Line());
+        yield return GoBack();
+        Assert.IsNull(Find("DialoguePanel"), "대화 중이면 대화만 닫혀야 한다");
+        Assert.IsNull(Find("QuitPanel"));
+        yield return Tap("BagButton");
+        yield return GoBack();
+        Assert.IsNull(Find("BagPanel"), "가방이 열려 있으면 가방만 닫혀야 한다");
+        Assert.IsNull(Find("QuitPanel"));
+
+        yield return GoBack();
+        yield return Tap("QuitYes");
+        Assert.AreEqual(1, quits, "응을 고르면 끝나야 한다");
+    }
+
+    /// <summary>고르는 도중에 뒤로 가기로 대화를 닫아도 루돌프가 다시 걷고, 성냥은 받지 않는지 본다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator RudolphWalksOnAfterBackKey()
+    {
+        yield return AskRudolph();
+        Transform rudolph = GameObject.Find("Npc_Rudolph").transform;
+        yield return GoBack();
+        Assert.IsNull(Find("DialoguePanel"), "고르기 전에도 닫혀야 한다");
+        Assert.AreEqual(0, inventory.Items.Count);
+
+        // 플레이어가 앞을 막아서 멈춘 것과 구별되도록 비켜선다.
+        CharacterController body = player.GetComponent<CharacterController>();
+        body.enabled = false;
+        player.position = new Vector3(0f, 0.1f, -11f);
+        body.enabled = true;
+        Vector3 before = rudolph.position;
+        yield return Wait(2f);
+        Assert.Greater(Vector3.Distance(before, rudolph.position), 1f, "다시 걸어야 한다");
+        Assert.Less(Vector3.Angle(rudolph.forward, rudolph.GetComponent<Npc>().RestFacing * Vector3.forward), 5f, "가던 쪽을 봐야 한다");
+
+        yield return AskRudolph();
+        yield return Tap("Choice1");
+        yield return GoBack();
+        Assert.IsNull(Find("DialoguePanel"), "대답을 듣는 중에도 닫혀야 한다");
+        Assert.AreEqual(1, inventory.Items.Count, "이미 받은 성냥은 그대로 있어야 한다");
+    }
+
+    /// <summary>걷는 동안 땅을 디딘 발이 제자리에 머무는지, 멈추면 서기로 돌아오는지 본다.</summary>
+    [UnityTest, Timeout(40000)]
+    public IEnumerator FeetStayWherePlanted([Values("Player", "Npc_Rudolph")] string who)
+    {
+        Transform walker = GameObject.Find(who).transform;
+        Animator body = walker.GetComponentInChildren<Animator>();
+        Transform[] feet = body.GetComponentsInChildren<Transform>().Where(bone => bone.name.EndsWith("_Foot")).ToArray();
+        Assert.AreEqual(2, feet.Length);
+        body.cullingMode = AnimatorCullingMode.AlwaysAnimate; // 시험은 화면을 그리지 않아, 보이지 않는 캐릭터로 여겨져 동작이 멈춘다.
+        if (who == "Player") InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
+        yield return Wait(1f);
+        yield return Shot("walk_" + who);
+
+        float slid = 0f, walked = 0f;
+        for (int i = 0; i < 30; i++)
+        {
+            Vector3 before = walker.position;
+            Vector3[] planted = feet.Select(foot => foot.position).ToArray();
+            yield return null;
+            walked += Vector3.Distance(before, walker.position);
+            // 두 발 가운데 덜 움직인 발이 땅을 디딘 발이다.
+            slid += feet.Select((foot, k) => Flat(foot.position - planted[k]).magnitude).Min();
+        }
+        Debug.Log($"[걷기] {who} 나아간 거리 {walked:F2} 디딘 발이 움직인 거리 {slid:F2}");
+        Assert.Greater(walked, 0.5f);
+        Assert.Less(slid, walked * 0.35f, "디딘 발이 미끄러진다");
+        if (who != "Player") yield break;
+
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return Wait(0.5f);
+        Assert.IsTrue(body.GetCurrentAnimatorStateInfo(0).IsName("Idle"), "멈추면 서 있어야 한다");
+    }
+
+    /// <summary>한자리에 서 있어도 루돌프와 수레에 끼이거나 밀려 올라가지 않는지 본다.</summary>
+    [UnityTest, Timeout(40000)]
+    public IEnumerator StandingInRudolphsWayIsSafe()
+    {
+        Transform rudolph = GameObject.Find("Npc_Rudolph").transform;
+        CharacterController body = player.GetComponent<CharacterController>();
+        body.enabled = false;
+        player.position = new Vector3(0f, 0.1f, -4.5f);
+        body.enabled = true;
+        yield return Wait(20f);
+        Vector3 blockedAt = rudolph.position;
+        yield return Wait(1f);
+        Assert.AreEqual(blockedAt, rudolph.position, "앞이 막히면 기다려야 한다");
+
+        body.enabled = false;
+        player.position = rudolph.position - rudolph.forward * 0.8f + Vector3.up * 0.1f;
+        body.enabled = true;
+        for (float t = 0f; t < 30f; t += Time.deltaTime)
+        {
+            Assert.Less(player.position.y, 0.4f, "수레 위로 올라가면 안 된다");
+            yield return null;
+        }
+        Assert.Greater(Vector3.Distance(blockedAt, rudolph.position), 1f, "비켜 주면 다시 걸어야 한다");
+    }
+
+    /// <summary>여러 자리에서 성냥을 써 보고, 트리를 배경으로 글자와 성냥불이 온전히 보이는지 본다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator MatchWorksAnywhere([Values("front", "back", "side", "touching", "faceFar", "edge", "corner", "rudolph", "behindHouse", "behindPine")] string place)
+    {
+        Vector2 at = place switch
+        {
+            "front" => new(0f, -2.6f),
+            "back" => new(0f, 2.6f),
+            "side" => new(-3f, 0f),
+            "touching" => new(0f, -1.2f),
+            "faceFar" => new(0f, 9.5f),
+            "edge" => new(0f, -13.1f),
+            "corner" => new(12.3f, -11f),
+            "rudolph" => new(3.9f, -4.7f), // 글자가 떠 있는 동안 루돌프와 수레가 앞을 지나간다.
+            "behindHouse" => new(-12.9f, 1f),
+            _ => new(-7.9f, 1.9f),
+        };
+        CharacterController body = player.GetComponent<CharacterController>();
+        body.enabled = false;
+        player.position = new Vector3(at.x, 0.1f, at.y);
+        body.enabled = true;
+        yield return Wait(0.3f);
+        Choice yes = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0];
+        inventory.Add(yes.Gift);
+        Pose cameraBefore = CameraPose();
+        inventory.Use(yes.Gift);
+        yield return WatchEffect(place, cameraBefore, place.StartsWith("behind"), place != "touching");
+    }
+
+    /// <summary>성냥을 쓴 뒤 끝날 때까지 지켜본다.</summary>
+    IEnumerator WatchEffect(string shots, Pose cameraBefore, bool hides = false, bool roomInFront = true)
+    {
+        Transform eye = Camera.main.transform;
+        FollowCamera follow = eye.GetComponent<FollowCamera>();
+        Npc tree = GameObject.Find("Npc_Tree").GetComponent<Npc>();
+        Vector3 playerAt = player.position;
+
+        for (float t = 0f; !follow.IsAtEyes; t += Time.deltaTime)
+        {
+            Assert.Less(t, 5f, "눈앞까지 다가가야 한다");
+            AssertHeadNotCut();
+            yield return null;
+        }
+        Assert.Less(Vector3.Angle(player.forward, Flat(tree.transform.position - player.position)), 1f, "트리를 바라봐야 한다");
+        if (shots != null) yield return Shot(shots + "_1eyes");
+        yield return Wait(1f);
+        if (shots != null) yield return Shot(shots + "_2burst");
+        yield return Wait(1.5f);
+
+        ParticleSystem.Particle[] dots = new ParticleSystem.Particle[1000];
+        int count = GameObject.Find("Sparks").GetComponent<ParticleSystem>().GetParticles(dots);
+        Assert.Greater(count, 300);
+        Vector3 flame = Camera.main.WorldToViewportPoint(GameObject.Find("MatchFlame/Fire").transform.position);
+        float lowest = 1f, highest = 0f;
+        for (int i = 0; i < count; i++)
+        {
+            AssertOnScreen(dots[i].position, "글자");
+            Vector3 dot = Camera.main.WorldToViewportPoint(dots[i].position);
+            Assert.Less(dot.x, flame.x - 0.03f, "글자가 성냥불과 겹친다");
+            (lowest, highest) = (Mathf.Min(lowest, dot.y), Mathf.Max(highest, dot.y));
+            bool hidden = Physics.Linecast(eye.position, dots[i].position, out RaycastHit hit);
+            if (roomInFront) Assert.IsFalse(hidden, $"글자를 {(hidden ? hit.collider.name : "")}이 가린다");
+        }
+        Assert.AreEqual(0.7f, (lowest + highest) / 2f, 0.02f, "어디서 쓰든 글자가 같은 높이에 떠야 한다");
+        AssertOnScreen(GameObject.Find("MatchFlame/Fire").transform.position, "성냥불");
+        int walkers = 1 << LayerMask.NameToLayer("Ignore Raycast");
+        foreach (float part in roomInFront ? new[] { 0.5f, 0.75f } : new[] { 0.5f }) // 바짝 붙으면 가운데만 보인다.
+        {
+            Vector3 point = tree.transform.position + Vector3.up * tree.Height * part;
+            AssertOnScreen(point, "트리");
+            foreach (RaycastHit hit in Physics.RaycastAll(eye.position, point - eye.position, Vector3.Distance(eye.position, point), ~walkers))
+                Assert.IsTrue(hit.collider.gameObject == tree.gameObject || Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()?.Look), $"{hit.collider.name}이 트리를 가린다");
+        }
+        Assert.AreEqual(hides, Hidden().Any(), "트리를 가리는 집과 나무만 숨겨야 한다");
+        if (shots != null) yield return Shot(shots + "_3text");
+
+        for (float t = 0f; ending.IsPlaying; t += Time.deltaTime)
+        {
+            Assert.Less(t, 15f, "장면이 끝나야 한다");
+            AssertHeadNotCut();
+            yield return null;
+        }
+        yield return null;
+        Assert.Less(Vector3.Distance(cameraBefore.position, eye.position), 0.02f, "카메라가 원래 자리로 돌아와야 한다");
+        Assert.Less(Quaternion.Angle(cameraBefore.rotation, eye.rotation), 0.1f, "카메라가 원래 방향으로 돌아와야 한다");
+        Assert.Less(Flat(playerAt - player.position).magnitude, 0.02f, "장면 중에는 걷지 않아야 한다");
+        Assert.IsNotNull(Find("BagButton"), "다시 돌아다닐 수 있어야 한다");
+        Assert.IsNull(GameObject.Find("MatchFlame"), "성냥을 치워야 한다");
+        AssertVillageBack();
+        if (shots != null) yield return Shot(shots + "_4after");
+    }
+
+    /// <summary>별이 터질 때 캐롤이 울리기 시작해, 장면이 끝난 뒤에도 끝까지 한 번만 울리는지 본다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator CarolRingsOnceToTheEnd()
+    {
+        Time.captureDeltaTime = 0f; // 소리는 실제 시간으로 흐른다.
+        AudioSource carol = ending.GetComponent<AudioSource>();
+        ParticleSystem stars = GameObject.Find("Stars").GetComponent<ParticleSystem>();
+        ParticleSystem.Particle[] shapes = new ParticleSystem.Particle[200];
+        ItemData match = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0].Gift;
+        inventory.Add(match);
+        inventory.Use(match);
+
+        // 가운데의 큰 별은 터질 때부터 커진다.
+        yield return Until(() => { Assert.IsFalse(carol.isPlaying, "터지기 전에는 울리지 않아야 한다"); return stars.GetParticles(shapes) > 0; }, 5f, "불씨가 나와야 한다");
+        float burstAt = -1f, rangAt = -1f;
+        yield return Until(() =>
+        {
+            stars.GetParticles(shapes);
+            if (burstAt < 0f && shapes[0].startSize > 0f) burstAt = Time.time;
+            if (rangAt < 0f && carol.isPlaying) rangAt = Time.time;
+            return burstAt >= 0f && rangAt >= 0f;
+        }, 5f, "별이 터지고 캐롤이 울려야 한다");
+        Assert.AreEqual(burstAt, rangAt, 0.05f, "터질 때 울려야 한다");
+
+        yield return Until(() => !ending.IsPlaying, 15f, "장면이 끝나야 한다");
+        Assert.IsTrue(carol.isPlaying, "장면이 끝나도 끊기지 않아야 한다");
+        yield return Until(() => !carol.isPlaying, 15f, "한 번만 울려야 한다");
+        Assert.AreEqual(carol.clip.length, Time.time - rangAt, 0.2f, "끝까지 울려야 한다");
+    }
+
+    /// <summary>발자국 소리가 걷는 동안에만 나는지 본다. 창이 열리거나 장면이 나오는 동안에는 걷기 키를 누르고 있어도 나지 않아야 한다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator FootstepsOnlyWhileWalking()
+    {
+        AudioSource steps = player.GetComponent<AudioSource>();
+        float loudest = player.GetComponent<Footsteps>().Volume;
+        Assert.AreEqual("Slowsteps-2", steps.clip.name);
+        Assert.IsTrue(steps.loop);
+        Assert.AreEqual(0f, steps.spatialBlend);
+        Assert.Less(loudest, ending.GetComponent<AudioSource>().volume, "캐롤보다 작아야 한다");
+        Assert.AreEqual(2, UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "플레이어의 발자국과 캐롤에서만 소리가 나야 한다");
+        Assert.IsFalse(steps.isPlaying, "서 있으면 나지 않아야 한다");
+
+        yield return WalkTo("Npc_Cardigan");
+        yield return Wait(0.3f);
+        Assert.IsFalse(steps.isPlaying);
+        yield return Hold(Key.S);
+        Assert.IsTrue(steps.isPlaying, "걸으면 나야 한다");
+        Assert.AreEqual(loudest, steps.volume, 0.001f);
+        Assert.AreEqual(1f, steps.pitch, "들은 그대로의 빠르기여야 한다");
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+        yield return null;
+        Assert.IsTrue(steps.isPlaying && steps.volume > 0f && steps.volume < loudest, "멈추면 줄어들며 꺼져야 한다");
+        yield return Wait(0.3f);
+        Assert.IsFalse(steps.isPlaying, "멈추면 꺼져야 한다");
+        int stoppedAt = steps.timeSamples;
+        Assert.Greater(stoppedAt, 0);
+        yield return Hold(Key.S);
+        Assert.IsTrue(steps.isPlaying, "다시 걸으면 다시 나야 한다");
+        Assert.GreaterOrEqual(steps.timeSamples, stoppedAt, "멈췄던 자리부터 이어져야 한다");
+
+        // 걷기 키를 누른 채로 창을 열고 닫는다.
+        yield return Tap("BagButton");
+        yield return Wait(0.3f);
+        Assert.IsNotNull(Find("BagPanel"));
+        Assert.IsFalse(steps.isPlaying, "가방이 열리면 꺼져야 한다");
+        yield return Tap("CloseButton");
+        yield return Wait(0.3f);
+        Assert.IsTrue(steps.isPlaying, "창을 닫고 계속 걸으면 다시 나야 한다");
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S, Key.Escape));
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.S));
+        yield return Wait(0.4f);
+        Assert.IsNotNull(Find("QuitPanel"));
+        Assert.IsFalse(steps.isPlaying, "종료 창이 열리면 꺼져야 한다");
+        yield return Tap("QuitNo");
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return WalkTo("Npc_Cardigan");
+        yield return Hold(Key.S, 0.2f);
+        yield return Tap("TalkButton");
+        yield return Wait(0.3f);
+        Assert.IsNotNull(Find("DialoguePanel"));
+        Assert.IsFalse(steps.isPlaying, "대화 창이 열리면 꺼져야 한다");
+        yield return Tap("CloseArea");
+        yield return Wait(0.3f);
+        Assert.IsTrue(steps.isPlaying);
+
+        ItemData match = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0].Gift;
+        inventory.Add(match);
+        inventory.Use(match);
+        yield return Wait(0.3f);
+        yield return Until(() => { Assert.IsFalse(steps.isPlaying, "성냥 장면에서는 나지 않아야 한다"); return !ending.IsPlaying; }, 20f, "장면이 끝나야 한다");
+
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W)); // 뒤로 걸으면 마을 끝에 막힌다.
+        yield return SceneManager.LoadSceneAsync("Village");
+        yield return null;
+        player = UnityEngine.Object.FindFirstObjectByType<PlayerController>().transform;
+        steps = player.GetComponent<AudioSource>();
+        Vector3 start = player.position;
+        yield return Until(() => { bool covered = Find("OpeningCover") != null; Assert.IsFalse(covered && steps.isPlaying, "시작 화면에서는 나지 않아야 한다"); return !covered; }, 3f, "덮은 색이 사라져야 한다");
+        Assert.Greater(Flat(player.position - start).magnitude, 0.3f, "걷기 키를 누르고 있었어야 한다");
+        yield return Wait(0.3f);
+        Assert.IsTrue(steps.isPlaying, "시작 화면이 사라지면 나야 한다");
+
+        yield return Hold(Key.S, 8f);
+        Debug.Log($"[발자국] 뒤로 8초 걸은 자리 {player.position}");
+        Vector3 blockedAt = player.position;
+        yield return Wait(0.5f);
+        Assert.Less(Flat(player.position - blockedAt).magnitude, 0.02f, "마을 끝에 막혀 있어야 한다");
+        Assert.IsFalse(steps.isPlaying, "막혀서 나아가지 못하면 나지 않아야 한다");
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+    }
+
+    /// <summary>장면이 중간에 끊겨도 숨긴 집이 돌아오고 다시 돌아다닐 수 있는지 본다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator VillageComesBackWhenInterrupted([Values(false, true)] bool wholeObject)
+    {
+        CharacterController body = player.GetComponent<CharacterController>();
+        body.enabled = false;
+        player.position = new Vector3(-12.9f, 0.1f, 1f);
+        body.enabled = true;
+        yield return Wait(0.3f);
+        ItemData match = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0].Gift;
+        inventory.Add(match);
+        inventory.Use(match);
+        yield return Wait(4f);
+        Assert.IsTrue(Hidden().Any(), "집을 숨기고 있어야 한다");
+
+        if (wholeObject) ending.gameObject.SetActive(false);
+        else ending.enabled = false;
+        yield return Wait(4f);
+        AssertVillageBack();
+        Assert.IsFalse(ending.IsPlaying);
+        Assert.IsTrue(Camera.main.GetComponent<FollowCamera>().IsBack, "카메라가 돌아와야 한다");
+        Assert.IsNotNull(Find("BagButton"), "다시 돌아다닐 수 있어야 한다");
+    }
+
+    static Renderer[] Hidden() => UnityEngine.Object.FindObjectsByType<SightBlocker>(FindObjectsSortMode.None).Select(blocker => blocker.Look)
+        .Where(look => look.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly).ToArray();
+
+    static void AssertVillageBack()
+    {
+        foreach (SightBlocker blocker in UnityEngine.Object.FindObjectsByType<SightBlocker>(FindObjectsSortMode.None))
+        {
+            Assert.AreEqual("Village", blocker.Look.sharedMaterial.name, "숨긴 것이 돌아와야 한다");
+            Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.On, blocker.Look.shadowCastingMode, "숨긴 것이 돌아와야 한다");
+        }
+    }
+
+    static Pose CameraPose() => new(Camera.main.transform.position, Camera.main.transform.rotation);
+
+    /// <summary>카메라가 그리기 시작하는 면이 머리 안에 들어가면 머리 안쪽이 보인다.</summary>
+    void AssertHeadNotCut()
+    {
+        Camera view = Camera.main;
+        Vector3 head = player.GetComponentsInChildren<Transform>().First(bone => bone.name == "J_Bip_C_Head").position + Vector3.up * 0.1f;
+        for (float x = 0f; x <= 1f; x += 0.25f)
+            for (float y = 0f; y <= 1f; y += 0.25f)
+                Assert.Greater(Vector3.Distance(view.ViewportToWorldPoint(new Vector3(x, y, view.nearClipPlane)), head), BiggestHead, "머리 안쪽이 화면에 비친다");
+    }
+
+    static void AssertOnScreen(Vector3 point, string what)
+    {
+        Vector3 at = Camera.main.WorldToViewportPoint(point);
+        Assert.IsTrue(at.z > 0f && at.x > 0f && at.x < 1f && at.y > 0f && at.y < 1f, $"{what}이 화면 밖에 있다: {at}");
+    }
+
+    IEnumerator AskRudolph()
+    {
+        yield return WalkTo("Npc_Rudolph");
+        yield return Tap("TalkButton");
+        Assert.AreEqual("올 한해 착하게 살았니?", Line());
+        yield return Wait(1f);
+        AssertSpeakerSeen("Npc_Rudolph");
+    }
+
+    /// <summary>말하는 사람의 머리부터 허리까지가 대화창 위에 있고, 집이나 나무에 가리지 않는지 본다.</summary>
+    static void AssertSpeakerSeen(string who)
+    {
+        Npc npc = GameObject.Find(who).GetComponent<Npc>();
+        RectTransform bubble = Find("Bubble");
+        float bubbleTop = bubble.TransformPoint(bubble.rect.max).y / Screen.height;
+        foreach (float part in new[] { 0.55f, 0.95f })
+        {
+            Vector3 point = npc.transform.position + Vector3.up * npc.Height * part;
+            AssertOnScreen(point, who);
+            Assert.Greater(Camera.main.WorldToViewportPoint(point).y, bubbleTop, who + "의 상체가 대화창에 가린다");
+            bool hidden = Physics.Linecast(Camera.main.transform.position, point, out RaycastHit hit) && hit.collider.gameObject != npc.gameObject;
+            Assert.IsFalse(hidden, $"{who}를 {(hidden ? hit.collider.name : "")}이 가린다");
+        }
+    }
+
+    IEnumerator UseMatch(bool shoot)
+    {
+        yield return Wait(1f); // 대화 화면에서 돌아온 뒤의 카메라 자리를 기준으로 삼는다.
+        if (shoot) yield return Shot("05c_before");
+        yield return Tap("BagButton");
+        if (shoot) yield return Shot("06_bag");
+        Pose cameraBefore = CameraPose();
+        yield return Tap("UseButton");
+        Assert.IsTrue(ending.IsPlaying);
+        Assert.AreEqual(0, inventory.Items.Count);
+        if (!shoot) ending.StartCoroutine(Poke(9f));
+        yield return WatchEffect(shoot ? "07" : null, cameraBefore);
+    }
+
+    /// <summary>장면 중에 화면을 끌고 누르고, 걷기와 말 걸기와 뒤로 가기 키를 누른다. 조작이 돌아오기 전에 손을 뗀다.</summary>
+    IEnumerator Poke(float seconds)
+    {
+        for (int i = 0; i < seconds / FrameTime; i++)
+        {
+            Vector2 at = new(Screen.width * (0.1f + 0.2f * (i % 5)), Screen.height * (0.2f + 0.15f * (i % 4)));
+            Touch(i % 5 == 0 ? UnityEngine.InputSystem.TouchPhase.Began : i % 5 == 4 ? UnityEngine.InputSystem.TouchPhase.Ended : UnityEngine.InputSystem.TouchPhase.Moved, at);
+            InputSystem.QueueStateEvent(keyboard, i % 2 == 0 ? new KeyboardState(Key.W, Key.E, Key.Escape) : new KeyboardState());
+            yield return null;
+        }
+        Assert.IsTrue(ending.IsPlaying);
+        Assert.IsNull(Find("QuitPanel"), "장면 중에는 뒤로 가기를 무시해야 한다");
+        Touch(UnityEngine.InputSystem.TouchPhase.Ended, Vector2.zero);
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+    }
+
+    IEnumerator WalkTo(string who)
+    {
+        Npc npc = GameObject.Find(who).GetComponent<Npc>();
+        RectTransform stick = Find("Stick");
+        Vector2 middle = Center(stick);
+        float reach = 90f * stick.lossyScale.x;
+        Touch(UnityEngine.InputSystem.TouchPhase.Began, middle);
+        yield return null;
+        for (float t = 0f; npc.DistanceTo(player.position) > 1.2f; t += Time.deltaTime)
+        {
+            Assert.Less(t, 60f, who + "에게 걸어갈 수 있어야 한다");
+            Vector3 way = Quaternion.Euler(0f, -Camera.main.transform.eulerAngles.y, 0f) * Flat(npc.transform.position - player.position).normalized;
+            Touch(UnityEngine.InputSystem.TouchPhase.Moved, middle + new Vector2(way.x, way.z) * reach);
+            yield return null;
+        }
+        Touch(UnityEngine.InputSystem.TouchPhase.Ended, middle);
+        yield return null;
+        yield return null;
+    }
+
+    IEnumerator Tap(string name)
+    {
+        yield return Until(() => Find(name) != null, 5f, name + "이 보여야 한다");
+        Vector2 at = Center(Find(name));
+        Touch(UnityEngine.InputSystem.TouchPhase.Began, at);
+        yield return null;
+        yield return null;
+        Touch(UnityEngine.InputSystem.TouchPhase.Ended, at);
+        yield return null;
+        yield return null;
+    }
+
+    /// <summary>키를 누른 채로 둔다.</summary>
+    IEnumerator Hold(Key key, float seconds = 0.4f)
+    {
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+        yield return Wait(seconds);
+    }
+
+    IEnumerator Press(Key key)
+    {
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(key));
+        yield return null;
+        yield return null;
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+        yield return null;
+    }
+
+    /// <summary>안드로이드의 뒤로 가기 동작은 Esc를 누른 신호와 뗀 신호가 한꺼번에 들어온다.</summary>
+    IEnumerator GoBack()
+    {
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Escape));
+        InputSystem.QueueStateEvent(keyboard, new KeyboardState());
+        yield return null;
+        yield return null;
+    }
+
+    void Touch(UnityEngine.InputSystem.TouchPhase phase, Vector2 at) =>
+        InputSystem.QueueStateEvent(touch, new TouchState { touchId = 1, phase = phase, position = at });
+
+    static IEnumerator Until(Func<bool> done, float limit, string message)
+    {
+        for (float t = 0f; !done(); t += Time.deltaTime)
+        {
+            Assert.Less(t, limit, message);
+            yield return null;
+        }
+    }
+
+    static IEnumerator Wait(float seconds)
+    {
+        for (float t = 0f; t < seconds; t += Time.deltaTime) yield return null;
+    }
+
+    static Vector3 Flat(Vector3 v) => new(v.x, 0f, v.z);
+
+    static RectTransform Find(string name)
+    {
+        GameObject found = GameObject.Find(name);
+        return found == null ? null : (RectTransform)found.transform;
+    }
+
+    static Vector2 Center(RectTransform rect) => rect.TransformPoint(rect.rect.center);
+
+    static string Line() => Find("Line").GetComponent<Text>().text;
+
+    static int ShotWidth
+    {
+        get
+        {
+            string[] args = Environment.GetCommandLineArgs();
+            int at = Array.IndexOf(args, "-shotWidth");
+            return at < 0 ? 1600 : int.Parse(args[at + 1]);
+        }
+    }
+
+    /// <summary>UI까지 담으려고 캔버스를 잠깐 카메라에 붙여 찍는다.</summary>
+    static IEnumerator Shot(string name)
+    {
+        string[] args = Environment.GetCommandLineArgs();
+        int at = Array.IndexOf(args, "-shotDir");
+        if (at < 0) yield break;
+
+        Camera camera = Camera.main;
+        Canvas canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
+        RenderTexture image = new(ShotWidth, ShotHeight, 24, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB) { antiAliasing = 4 };
+        camera.targetTexture = image;
+        (canvas.renderMode, canvas.worldCamera, canvas.planeDistance) = (RenderMode.ScreenSpaceCamera, camera, 0.5f);
+        yield return null;
+        // 캔버스 배율만 바뀌면 글자는 예전 크기로 남아 흐리게 찍힌다.
+        foreach (Text text in canvas.GetComponentsInChildren<Text>()) text.SetAllDirty();
+        yield return null;
+        camera.Render();
+        RenderTexture.active = image;
+        Texture2D picture = new(image.width, image.height, TextureFormat.RGB24, false);
+        picture.ReadPixels(new Rect(0, 0, image.width, image.height), 0, 0);
+        File.WriteAllBytes(Path.Combine(args[at + 1], name + ".png"), picture.EncodeToPNG());
+        RenderTexture.active = null;
+        camera.targetTexture = null;
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        yield return null;
+        yield return null;
+    }
+}
