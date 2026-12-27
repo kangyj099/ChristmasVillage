@@ -1,0 +1,32 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 1ea1554d349431e4fbcaf84ec406d15d, type: 3}
+  m_Name: Dialogue_Rudolph
+  m_EditorClassIdentifier: ChristmasVillage::DialogueData
+  speaker: "\uB8E8\uB3CC\uD504"
+  line: "\uC62C \uD55C\uD574 \uCC29\uD558\uAC8C \uC0B4\uC558\uB2C8?"
+  choices:
+  - label: "\uC751"
+    replies:
+    - "\uB124\uAC00 \uC788\uC5B4\uC11C \uC62C\uD574\uAC00 \uB530\uB4EF\uD588\uB358
+      \uAC70\uAD6C\uB098"
+    - "\uB124 \uB355\uBD84\uC5D0 \uC138\uC0C1\uC774 \uC870\uAE08 \uB35C \uCC28\uAC00\uC6CC\uC84C\uC5B4"
+    - "\uB0B4\uB144\uC5D0\uB3C4 \uC798 \uBD80\uD0C1\uD574"
+    - "\uADF8\uB807\uAD6C\uB098, \uACE0\uB9C8\uC6CC"
+    gift: {fileID: 11400000, guid: d7143167da8ae1744a8f321402a7b781, type: 2}
+  - label: "\uC544\uB2C8"
+    replies:
+    - "\uADF8\uB7FC \uD55C \uBC14\uD034 \uB3CC\uACE0 \uC62C\uAC8C. \uB2E4\uC2DC \uC0DD\uAC01\uD574
+      \uBD10."
+    - "\uC194\uC9C1\uD558\uB124. \uB0B4\uB144\uC5D4 \uCC29\uD558\uAC8C \uC0B4\uC790!"
+    - "\uAD1C\uCC2E\uC544, \uC62C\uD574 \uC544\uC9C1 \uB0A8\uC558\uC5B4."
+    gift: {fileID: 0}

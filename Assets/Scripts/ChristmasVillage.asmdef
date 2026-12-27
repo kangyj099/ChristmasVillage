@@ -1,0 +1,4 @@
+{
+    "name": "ChristmasVillage",
+    "references": ["Unity.InputSystem", "UnityEngine.UI"]
+}
