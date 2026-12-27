@@ -1,0 +1,40 @@
+# house-rules: 비밀 파일
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+secrets/
+credentials.json
+.credentials
+
+# 유니티가 자동으로 만드는 폴더와 파일
+/Library/
+/Temp/
+/Obj/
+/Logs/
+/UserSettings/
+/MemoryCaptures/
+/Recordings/
+*.csproj
+*.sln
+*.slnx
+
+# 빌드 결과
+/Builds/
+*.apk
+*.aab
+*.ipa
+
+# 에셋스토어에서 받은 원본 (다시 나눠 줄 수 없음)
+/Assets/Footstep(Snow and Grass)/
+/Assets/Footstep(Snow and Grass).meta
+
+# 쓰지 않은 초안과 보관해 둔 이전 파일
+/AudioDraft/
+/Later/
