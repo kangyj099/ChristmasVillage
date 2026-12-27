@@ -1,8 +1,9 @@
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using UnityEngine;
 
-/// <summary>성냥을 쓰면 트리를 바라보고, 캐릭터와 트리 사이에서 별과 글자가 터진다. 끝나면 다시 돌아다닐 수 있다.</summary>
+/// <summary>성냥을 쓰면 트리를 바라보고, 캐릭터와 트리 사이에서 별과 글자가 터진다. 캐롤이 끝나면 다시 돌아다닐 수 있다.</summary>
 public class EndingSequence : MonoBehaviour
 {
     const char DotMark = '#';
@@ -20,9 +21,9 @@ public class EndingSequence : MonoBehaviour
     [Tooltip("글자 뒤에 까는 어두운 빛. 밝은 하늘 앞에서도 글자가 읽히게 한다.")]
     [SerializeField] ParticleSystem halos;
     [SerializeField] ParticleSystem stars;
-    [Tooltip("점으로 그린 글자. #이 점 하나이고, 빈 줄에서 글자 줄이 나뉜다.")]
+    [Tooltip("점으로 그린 글자. #이 점 하나이고, 빈 줄에서 글자 줄이 나뉜다. 캐롤이 울리는 동안 한 줄씩 차례로 뜬다.")]
     [SerializeField] TextAsset dotText;
-    [Tooltip("별이 터질 때 한 번 울리는 캐롤. 장면보다 길어서, 장면이 끝난 뒤에도 끝까지 울린다.")]
+    [Tooltip("별이 터질 때 한 번 울리는 캐롤. 글자가 떠 있는 시간은 이 길이를 글자 줄 수로 나눈 만큼이다.")]
     [SerializeField] AudioSource carol;
 
     [Header("자리와 크기. 1은 화면 높이의 절반이다.")]
@@ -58,17 +59,10 @@ public class EndingSequence : MonoBehaviour
     [SerializeField] float turnSpeed = 240f;
     [SerializeField] float flyTime = 0.9f;
     [SerializeField] float spreadTime = 0.8f;
-    [SerializeField] float delayPerLine = 0.45f;
-    [SerializeField] float holdTime = 3.4f;
+    [Tooltip("글자가 바뀔 때, 앞 글자가 옅어지는 시간이자 뒤 글자가 나타나는 시간")]
+    [SerializeField] float changeTime = 0.6f; // [임시]
+    [Tooltip("캐롤이 끝나는 때에 맞춰 마지막 글자와 별이 옅어지는 시간")]
     [SerializeField] float fadeTime = 1.2f;
-
-    /// <summary>글자의 점 하나. 자리는 화면 가운데에서 잰다.</summary>
-    struct Dot
-    {
-        public Vector2 Place;
-        public float Delay;
-        public Color Color;
-    }
 
     public bool IsPlaying { get; private set; }
 
@@ -127,15 +121,14 @@ public class EndingSequence : MonoBehaviour
     {
         Transform eye = followCamera.transform;
         float halfHeight = Mathf.Tan(followCamera.FieldOfView * Mathf.Deg2Rad / 2f);
-        List<Dot> layout = LayOutText(out float spacing);
-        ParticleSystem.Particle[] dots = new ParticleSystem.Particle[layout.Count];
-        ParticleSystem.Particle[] shades = new ParticleSystem.Particle[layout.Count];
+        List<Vector2>[] lines = LayOutText(out float spacing); // 줄마다 점의 자리. 화면 가운데에서 잰다.
         ParticleSystem.Particle[] shapes = new ParticleSystem.Particle[1 + trailCount + starCount];
-        float appearTime = flyTime + spreadTime + delayPerLine * (lineColors.Length - 1);
-        float total = appearTime + holdTime + fadeTime;
+        ParticleSystem.Particle[] dots = new ParticleSystem.Particle[lines.Max(line => line.Count)];
+        ParticleSystem.Particle[] shades = new ParticleSystem.Particle[dots.Length];
+        float song = carol.clip.length, lineTime = song / lines.Length; // 한 줄이 떠 있는 시간
         bool hasBurst = false;
 
-        for (float time = 0f; time < total; time += Time.deltaTime)
+        for (float time = 0f; time < flyTime + song; time += Time.deltaTime)
         {
             // 눈에서 가까울수록 그만큼 작게 그린다. 화면에서는 늘 같은 크기로 보이고, 앞에 무엇이 지나가도 그보다 앞에 뜬다.
             float depth = FindDepth(eye, halfHeight);
@@ -147,21 +140,26 @@ public class EndingSequence : MonoBehaviour
             if (!hasBurst && sinceBurst >= 0f)
             {
                 hasBurst = true;
-                carol.Play(); // 아직 울리고 있으면 겹치지 않고 처음부터 다시 울린다.
+                carol.Play();
             }
-            float fade = Mathf.SmoothStep(0f, 1f, (time - appearTime - holdTime) / fadeTime);
+            float fade = Mathf.SmoothStep(0f, 1f, (sinceBurst - song + fadeTime) / fadeTime);
             Vector2 burst = Vector2.up * textCenter;
 
-            for (int i = 0; i < dots.Length; i++)
+            // 첫 줄은 별과 함께 터져 나오고, 다음 줄은 앞 줄이 사라진 자리에 나타난다.
+            int current = Mathf.Clamp((int)(sinceBurst / lineTime), 0, lines.Length - 1);
+            List<Vector2> line = lines[current];
+            float age = sinceBurst - current * lineTime;
+            float spread = current == 0 ? EaseOut(age / spreadTime) : 1f;
+            float appear = current == 0 ? 1f : Mathf.SmoothStep(0f, 1f, age / changeTime);
+            float leave = Mathf.SmoothStep(0f, 1f, (lineTime - age) / (current == lines.Length - 1 ? fadeTime : changeTime));
+            Color shown = new(1f, 1f, 1f, appear * leave);
+            for (int i = 0; i < line.Count; i++)
             {
-                Dot dot = layout[i];
-                float age = sinceBurst - dot.Delay;
-                float spread = EaseOut(age / spreadTime);
-                Vector2 place = Vector2.Lerp(burst, dot.Place, spread) + Vector2.down * (0.15f * fade * fade);
-                float size = spacing * spread * (1f - fade) * unit; // 퍼지면서 커진다.
+                Vector2 place = Vector2.Lerp(burst, line[i], spread);
+                float size = spacing * spread * unit; // 퍼지면서 커진다.
                 float twinkle = 0.92f + 0.08f * Mathf.Sin(time * 7f + i);
-                Draw(ref dots[i], At(place), size * dotScale * twinkle, 0f, dot.Color);
-                Draw(ref shades[i], At(place), size * haloScale, 0f, haloColor * new Color(1f, 1f, 1f, 1f - fade));
+                Draw(ref dots[i], At(place), size * dotScale * twinkle, 0f, lineColors[current] * shown);
+                Draw(ref shades[i], At(place), size * haloScale, 0f, haloColor * shown);
             }
 
             // 가운데에서 커졌다 사라지는 큰 별
@@ -191,8 +189,8 @@ public class EndingSequence : MonoBehaviour
                 Draw(ref shapes[1 + trailCount + i], At(place), Mathf.Max(0f, size), i * 40f + 25f * time, starColors[i % starColors.Length]);
             }
 
-            sparks.SetParticles(dots, dots.Length);
-            halos.SetParticles(shades, shades.Length);
+            sparks.SetParticles(dots, line.Count);
+            halos.SetParticles(shades, line.Count);
             stars.SetParticles(shapes, shapes.Length);
             yield return null;
         }
@@ -226,30 +224,23 @@ public class EndingSequence : MonoBehaviour
         return Mathf.Max(depth, nearest);
     }
 
-    /// <summary>점으로 그린 글자를 화면 가운데에서 잰 자리로 바꾼다. 줄마다 가운데로 맞춘다.</summary>
-    List<Dot> LayOutText(out float spacing)
+    /// <summary>점으로 그린 글자를 화면 가운데에서 잰 자리로 바꾼다. 줄마다 같은 자리의 가운데에 놓고, 점의 크기는 가장 긴 줄에 맞춘다.</summary>
+    List<Vector2>[] LayOutText(out float spacing)
     {
-        string[] lines = dotText.text.Replace("\r", "").Trim('\n').Split("\n\n");
-        int totalRows = 0, widest = 0;
-        foreach (string line in lines)
-            foreach (string row in line.Split('\n'))
-                (totalRows, widest) = (totalRows + 1, Mathf.Max(widest, row.Length));
-        totalRows += 2 * (lines.Length - 1); // 줄 사이
-
-        spacing = 2f * textWidth * Mathf.Min(followCamera.Aspect, widestAspect) / widest;
-        float top = textCenter + totalRows * spacing / 2f;
-        List<Dot> layout = new();
+        string[][] lines = dotText.text.Replace("\r", "").Trim('\n').Split("\n\n").Select(line => line.Split('\n')).ToArray();
+        spacing = 2f * textWidth * Mathf.Min(followCamera.Aspect, widestAspect) / lines.Max(rows => Columns(rows));
+        List<Vector2>[] layout = new List<Vector2>[lines.Length];
         for (int n = 0; n < lines.Length; n++)
         {
-            string[] rows = lines[n].Split('\n');
-            int columns = 0;
-            foreach (string row in rows) columns = Mathf.Max(columns, row.Length);
+            string[] rows = lines[n];
+            Vector2 middle = new((Columns(rows) - 1) / 2f, (rows.Length - 1) / 2f);
+            layout[n] = new List<Vector2>();
             for (int y = 0; y < rows.Length; y++)
                 for (int x = 0; x < rows[y].Length; x++)
-                    if (rows[y][x] == DotMark)
-                        layout.Add(new Dot { Place = new Vector2((x - (columns - 1) / 2f) * spacing, top - y * spacing), Delay = n * delayPerLine, Color = lineColors[n] });
-            top -= (rows.Length + 2) * spacing;
+                    if (rows[y][x] == DotMark) layout[n].Add(new Vector2(x - middle.x, middle.y - y) * spacing + Vector2.up * textCenter);
         }
         return layout;
     }
+
+    static int Columns(string[] rows) => rows.Max(row => row.Length);
 }
