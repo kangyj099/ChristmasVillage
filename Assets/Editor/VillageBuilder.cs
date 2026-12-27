@@ -55,7 +55,7 @@ public static class VillageBuilder
         DialogueData rudolphTalk = Data<DialogueData>("Dialogue_Rudolph");
         Set(rudolphTalk, ("speaker", "루돌프"), ("line", "올 한해 착하게 살았니?"));
         SetChoices(rudolphTalk,
-            ("응", match, new[] { "네가 있어서 올해가 따듯했던 거구나", "네 덕분에 세상이 조금 덜 차가워졌어", "내년에도 잘 부탁해", "그렇구나, 고마워" }),
+            ("응", match, new[] { "네가 있어서 올해가 따듯했던 거구나", "네 덕분에 세상이 조금 따듯해졌어", "내년에도 잘 부탁해", "그렇구나, 고마워" }),
             ("아니", null, new[] { "그럼 한 바퀴 돌고 올게. 다시 생각해 봐.", "솔직하네. 내년엔 착하게 살자!", "괜찮아, 올해 아직 남았어." }));
 
         EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);

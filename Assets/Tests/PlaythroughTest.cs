@@ -17,7 +17,7 @@ public class PlaythroughTest
     const float FrameTime = 1f / 30f;
     const int ShotHeight = 900;
     const float BiggestHead = 0.33f; // 앞으로 커질 머리와 머리카락까지 넉넉히 잡은 반지름 (미터)
-    static readonly string[] YesReplies = { "네가 있어서 올해가 따듯했던 거구나", "네 덕분에 세상이 조금 덜 차가워졌어", "내년에도 잘 부탁해", "그렇구나, 고마워" };
+    static readonly string[] YesReplies = { "네가 있어서 올해가 따듯했던 거구나", "네 덕분에 세상이 조금 따듯해졌어", "내년에도 잘 부탁해", "그렇구나, 고마워" };
     static readonly string[] NoReplies = { "그럼 한 바퀴 돌고 올게. 다시 생각해 봐.", "솔직하네. 내년엔 착하게 살자!", "괜찮아, 올해 아직 남았어." };
 
     Touchscreen touch;
