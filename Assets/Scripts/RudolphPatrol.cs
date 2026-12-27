@@ -30,7 +30,7 @@ public class RudolphPatrol : MonoBehaviour
 
     void Update()
     {
-        if (npc.IsTalking || npc.IsAhead(player.position, stopDistance)) return;
+        if (npc.IsTalking || npc.IsAhead(player.position, stopDistance, stopDistance)) return;
         walked += speed * Time.deltaTime;
         Place();
     }

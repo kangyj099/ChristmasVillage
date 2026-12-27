@@ -118,6 +118,7 @@ MonoBehaviour:
   turnSpeed: 90
   arriveDistance: 0.4
   stopDistance: 1.2
+  passWidth: 0.75
 --- !u!1 &5496387909122980272
 GameObject:
   m_ObjectHideFlags: 0

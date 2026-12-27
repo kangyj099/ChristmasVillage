@@ -15,6 +15,8 @@ public class Stroll : MonoBehaviour
     [SerializeField] float arriveDistance = 0.4f;
     [Tooltip("플레이어가 앞에 이만큼 가까이 있으면 멈춘다 (미터)")]
     [SerializeField] float stopDistance = 1.2f;
+    [Tooltip("걷는 줄에서 이만큼 옆으로 비켜 있으면 지나간다. 두 사람의 몸 너비보다 넓어야 한다. (미터)")]
+    [SerializeField] float passWidth = 0.75f;
 
     Npc npc;
     int next;
@@ -27,7 +29,7 @@ public class Stroll : MonoBehaviour
         if (ToNext().magnitude < arriveDistance) next = (next + 1) % route.Length;
         Vector3 way = ToNext().normalized;
         npc.RestFacing = Quaternion.RotateTowards(npc.RestFacing, Quaternion.LookRotation(way), turnSpeed * Time.deltaTime);
-        if (npc.IsAhead(player.position, stopDistance)) return;
+        if (npc.IsAhead(player.position, stopDistance, passWidth)) return;
         // 보는 쪽으로만 나아가야 발이 옆으로 미끄러지지 않는다. 갈 곳이 옆에 있을수록 천천히 걷는다.
         transform.position += transform.forward * (speed * Mathf.Max(0f, Vector3.Dot(transform.forward, way)) * Time.deltaTime);
     }
