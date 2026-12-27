@@ -57,7 +57,13 @@ public class FollowCamera : MonoBehaviour
     [Tooltip("다가가기 전에 보는 것 쪽으로 도는 빠르기 (1초에 도는 각도)")]
     [SerializeField] float eyeTurnSpeed = 240f;
 
+    [Tooltip("눈앞에서 고개가 천천히 흔들리는 거리 (미터). 가까운 것과 먼 것이 어긋나 보여 깊이가 느껴진다.")]
+    [SerializeField] float eyeSway = 0.012f; // [임시]
+    [Tooltip("한 번 흔들리는 데 걸리는 시간 (초)")]
+    [SerializeField] float eyeSwayTime = 5f; // [임시]
+
     float yaw;
+    float swayedFor;
     float lift, liftGoal, liftSpeed; // 사용자가 정한 각도에 더한 각도
     float room, roomGoal, roomSpeed; // 캐릭터와의 거리
     float clearFor;
@@ -175,6 +181,10 @@ public class FollowCamera : MonoBehaviour
             Vector3.up * focusHeight + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * eyeForward;
         position = Vector3.Lerp(position, overHead, forward);
         position.y = Mathf.Lerp(position.y, target.position.y + eyeHeight, down);
+        // 눈앞에 다 다가간 뒤에 멈춘 자리에서부터 서서히 흔들린다.
+        swayedFor = IsAtEyes ? swayedFor + Time.deltaTime : eyeBlend == 0f ? 0f : swayedFor;
+        float swing = swayedFor * 2f * Mathf.PI / eyeSwayTime;
+        position += transform.right * (eyeSway * Mathf.Sin(swing) * down) + Vector3.up * (eyeSway * 0.3f * Mathf.Sin(swing * 0.6f) * down);
         lens.fieldOfView = Mathf.Lerp(fieldOfView, eyeFieldOfView, down);
         // 가파르게 내려다보던 중이었으면 머리 위에 닿기 전에 각도를 낮춘다. 그대로 지나가면 머리 안쪽이 비친다.
         float eyeward = Mathf.Lerp(Mathf.Lerp(groundPitch, pitch, forward), eyePitch, down);

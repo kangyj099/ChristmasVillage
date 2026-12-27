@@ -30,6 +30,7 @@ public class PlaythroughTest
     [UnitySetUp]
     public IEnumerator Open()
     {
+        AudioListener.volume = 0f; // 시험하는 동안 스피커로 소리가 나지 않게 한다. 재생 시각과 AudioSource의 크기는 그대로다.
         Application.runInBackground = true;
         InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
         InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
@@ -58,6 +59,7 @@ public class PlaythroughTest
         if (pad != null) InputSystem.RemoveDevice(pad);
         pad = null;
         Time.captureDeltaTime = 0f;
+        AudioListener.volume = 1f;
     }
 
     [UnityTest, Timeout(100000)]
@@ -491,23 +493,31 @@ public class PlaythroughTest
         }
         Assert.Less(Vector3.Angle(player.forward, Flat(tree.transform.position - player.position)), 1f, "트리를 바라봐야 한다");
         if (shots != null) yield return Shot(shots + "_1eyes");
+        Collider[] walkers = new[] { "Npc_Rudolph", "Npc_Cardigan", "GiftCart" }.Select(name => GameObject.Find(name).GetComponentInParent<Collider>()).ToArray();
         yield return Wait(1f);
-        if (shots != null) yield return Shot(shots + "_2burst");
-        yield return Wait(1.5f);
-        AssertTextReadable(roomInFront);
+        if (shots != null) yield return Shot(shots + "_2bloom");
+        for (float t = 0f; t < 2.3f; t += Time.deltaTime)
+        {
+            AssertNotInside(walkers);
+            yield return null;
+        }
+        AssertTextReadable(roomInFront, walkers);
         AssertOnScreen(GameObject.Find("MatchFlame/Fire").transform.position, "성냥불");
-        int walkers = 1 << LayerMask.NameToLayer("Ignore Raycast");
         foreach (float part in roomInFront ? new[] { 0.5f, 0.75f } : new[] { 0.5f }) // 바짝 붙으면 가운데만 보인다.
         {
             Vector3 point = tree.transform.position + Vector3.up * tree.Height * part;
             AssertOnScreen(point, "트리");
-            foreach (RaycastHit hit in Physics.RaycastAll(eye.position, point - eye.position, Vector3.Distance(eye.position, point), ~walkers))
+            foreach (RaycastHit hit in Physics.RaycastAll(eye.position, point - eye.position, Vector3.Distance(eye.position, point), ~WalkerLayer))
                 Assert.IsTrue(hit.collider.gameObject == tree.gameObject || Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()?.Look), $"{hit.collider.name}이 트리를 가린다");
         }
         Assert.AreEqual(hides, Hidden().Any(), "트리를 가리는 집과 나무만 숨겨야 한다");
         if (shots != null) yield return Shot(shots + "_3text");
-        yield return Wait(ending.GetComponent<AudioSource>().clip.length / 2f);
-        AssertTextReadable(roomInFront);
+        for (float t = 0f; t < ending.GetComponent<AudioSource>().clip.length / 2f; t += Time.deltaTime)
+        {
+            AssertNotInside(walkers);
+            yield return null;
+        }
+        AssertTextReadable(roomInFront, walkers);
         if (shots != null) yield return Shot(shots + "_3textNext");
 
         for (float t = 0f; ending.IsPlaying; t += Time.deltaTime)
@@ -526,83 +536,96 @@ public class PlaythroughTest
         if (shots != null) yield return Shot(shots + "_4after");
     }
 
-    /// <summary>떠 있는 글자가 화면 안에 있고, 성냥불과 겹치거나 앞의 것에 가리지 않는지 본다.</summary>
-    static void AssertTextReadable(bool roomInFront)
+    static int WalkerLayer => 1 << LayerMask.NameToLayer("Ignore Raycast");
+
+    static ParticleSystem.Particle[] Lights()
     {
-        ParticleSystem.Particle[] dots = new ParticleSystem.Particle[1000];
-        int count = GameObject.Find("Sparks").GetComponent<ParticleSystem>().GetParticles(dots);
-        Assert.Greater(count, 150);
-        Vector3 flame = Camera.main.WorldToViewportPoint(GameObject.Find("MatchFlame/Fire").transform.position);
-        float lowest = 1f, highest = 0f;
-        for (int i = 0; i < count; i++)
-        {
-            Assert.AreEqual(255, dots[i].startColor.a, "글자가 다 나타나 있어야 한다");
-            AssertOnScreen(dots[i].position, "글자");
-            Vector3 dot = Camera.main.WorldToViewportPoint(dots[i].position);
-            Assert.Less(dot.x, flame.x - 0.03f, "글자가 성냥불과 겹친다");
-            (lowest, highest) = (Mathf.Min(lowest, dot.y), Mathf.Max(highest, dot.y));
-            bool hidden = Physics.Linecast(Camera.main.transform.position, dots[i].position, out RaycastHit hit);
-            if (roomInFront) Assert.IsFalse(hidden, $"글자를 {(hidden ? hit.collider.name : "")}이 가린다");
-        }
-        Assert.AreEqual(0.7f, (lowest + highest) / 2f, 0.02f, "어디서 쓰든 글자가 같은 높이에 떠야 한다");
+        ParticleSystem bulbs = GameObject.Find("Bulbs").GetComponent<ParticleSystem>();
+        ParticleSystem.Particle[] lights = new ParticleSystem.Particle[bulbs.particleCount];
+        bulbs.GetParticles(lights);
+        return lights;
     }
 
-    /// <summary>별이 터질 때 캐롤이 한 번 울리고, 앞 절반에는 첫 글자만, 뒤 절반에는 다음 글자만 보이다가 캐롤과 함께 끝나는지 본다.</summary>
+    /// <summary>켜진 불빛이 돌아다니는 것의 몸속에 박혀 있지 않은지 본다.</summary>
+    static void AssertNotInside(Collider[] walkers)
+    {
+        foreach (ParticleSystem.Particle light in Lights().Where(light => light.startSize > 0f && light.startColor.a > 64))
+            foreach (Collider walker in walkers)
+                Assert.Greater(Vector3.Distance(walker.ClosestPoint(light.position), light.position), 0f, $"불빛이 {walker.name} 몸속에 있다");
+    }
+
+    /// <summary>불빛이 화면 안에 다 켜져 있고, 성냥불과 겹치거나 집과 나무에 가리지 않는지, 거리가 저마다 다른지 본다.</summary>
+    static void AssertTextReadable(bool roomInFront, Collider[] walkers)
+    {
+        Vector3 eye = Camera.main.transform.position;
+        ParticleSystem.Particle[] lights = Lights();
+        Assert.Greater(lights.Length, 150);
+        Vector3 flame = Camera.main.WorldToViewportPoint(GameObject.Find("MatchFlame/Fire").transform.position);
+        float lowest = 1f, highest = 0f;
+        foreach (ParticleSystem.Particle light in lights)
+        {
+            bool nearWalker = walkers.Any(walker => Vector3.Distance(walker.ClosestPoint(light.position), light.position) < 1f); // 막 지나간 것도 있다.
+            if (!nearWalker) Assert.AreEqual(255, light.startColor.a, "불빛이 다 켜져 있어야 한다");
+            Assert.Greater(light.startSize, 0f, "불빛이 다 켜져 있어야 한다");
+            AssertOnScreen(light.position, "불빛");
+            Vector3 place = Camera.main.WorldToViewportPoint(light.position);
+            Assert.Less(place.x, flame.x - 0.03f, "글자가 성냥불과 겹친다");
+            (lowest, highest) = (Mathf.Min(lowest, place.y), Mathf.Max(highest, place.y));
+            if (roomInFront)
+                foreach (RaycastHit hit in Physics.RaycastAll(eye, light.position - eye, Vector3.Distance(eye, light.position), ~WalkerLayer, QueryTriggerInteraction.Ignore))
+                    Assert.IsTrue(Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()?.Look), $"불빛을 {hit.collider.name}이 가린다");
+        }
+        Assert.AreEqual(0.7f, (lowest + highest) / 2f, 0.03f, "어디서 쓰든 글자가 같은 높이에 떠야 한다");
+        float[] depths = lights.Select(light => Camera.main.transform.InverseTransformPoint(light.position).z).ToArray();
+        Debug.Log($"[글자] 불빛까지 {depths.Min():F2}미터부터 {depths.Max():F2}미터까지");
+        if (roomInFront) Assert.Greater(depths.Max() - depths.Min(), 1.5f, "가까운 불빛과 먼 불빛이 섞여 있어야 한다");
+    }
+
+    /// <summary>첫 불빛이 켜질 때 캐롤이 한 번 울리고, 앞 절반에는 첫 인사말만, 뒤 절반에는 다음 인사말만 보이다가 캐롤과 함께 끝나는지, 불빛의 자리가 움직이지 않는지 본다.</summary>
     [UnityTest, Timeout(60000)]
     public IEnumerator TextFollowsCarol()
     {
         Time.captureDeltaTime = 0f; // 소리는 실제 시간으로 흐른다.
         AudioSource carol = ending.GetComponent<AudioSource>();
-        ParticleSystem stars = GameObject.Find("Stars").GetComponent<ParticleSystem>();
-        ParticleSystem.Particle[] shapes = new ParticleSystem.Particle[200];
         ItemData match = GameObject.Find("Npc_Rudolph").GetComponent<Npc>().Dialogue.Choices[0].Gift;
         inventory.Add(match);
         inventory.Use(match);
 
-        // 가운데의 큰 별은 터질 때부터 커진다.
-        yield return Until(() => { Assert.IsFalse(carol.isPlaying, "터지기 전에는 울리지 않아야 한다"); return stars.GetParticles(shapes) > 0; }, 5f, "불씨가 나와야 한다");
-        float burstAt = -1f, rangAt = -1f;
+        float litAt = -1f, rangAt = -1f;
         yield return Until(() =>
         {
-            stars.GetParticles(shapes);
-            if (burstAt < 0f && shapes[0].startSize > 0f) burstAt = Time.time;
+            if (litAt < 0f && Lights().Any(light => light.startSize > 0f)) litAt = Time.time;
             if (rangAt < 0f && carol.isPlaying) rangAt = Time.time;
-            return burstAt >= 0f && rangAt >= 0f;
-        }, 5f, "별이 터지고 캐롤이 울려야 한다");
-        Assert.AreEqual(burstAt, rangAt, 0.05f, "터질 때 울려야 한다");
+            return litAt >= 0f && rangAt >= 0f;
+        }, 8f, "불빛이 켜지고 캐롤이 울려야 한다");
+        Assert.AreEqual(litAt, rangAt, 0.1f, "첫 불빛이 켜질 때 울려야 한다");
 
-        ParticleSystem text = GameObject.Find("Sparks").GetComponent<ParticleSystem>();
-        ParticleSystem.Particle[] dots = new ParticleSystem.Particle[1000];
         float song = carol.clip.length, half = song / 2f, songEnd = -1f, textEnd = -1f;
-        const float Slack = 0.1f; // 소리와 화면의 시계가 어긋나는 만큼
         List<(float at, float shown)> shownAt = new();
-        List<Vector2> middles = new();
+        List<Vector3> places = new(); // 인사말이 바뀔 때마다 첫 불빛의 자리를 적는다.
         yield return Until(() =>
         {
             float at = Time.time - rangAt;
-            int count = text.GetParticles(dots);
-            if (textEnd < 0f && count == 0) textEnd = at;
+            ParticleSystem.Particle[] lights = Lights();
+            if (textEnd < 0f && lights.Length == 0) textEnd = at;
             if (songEnd < 0f && !carol.isPlaying) songEnd = at;
-            if (count == 0) return songEnd >= 0f;
-            Assert.AreEqual(1, dots.Take(count).Select(dot => dot.startColor.b).Distinct().Count(), "한 번에 한 줄만 보여야 한다");
-            bool isFirst = dots[0].startColor.b > 180; // 첫 줄은 흰빛, 다음 줄은 노란빛이다.
-            if (Mathf.Abs(at - half) > Slack) Assert.AreEqual(at < half, isFirst, $"{at:F2}초에 보이는 글자");
-            shownAt.Add((at, dots[0].startColor.a / 255f));
-            if (at > 1.5f)
+            if (lights.Length == 0) return songEnd >= 0f;
+            if (places.Count == 0 || places[^1] != lights[0].position)
             {
-                Vector3[] places = dots.Take(count).Select(dot => Camera.main.WorldToViewportPoint(dot.position)).ToArray();
-                middles.Add(new Vector2(places.Min(p => p.x) + places.Max(p => p.x), places.Min(p => p.y) + places.Max(p => p.y)) / 2f);
+                places.Add(lights[0].position);
+                if (places.Count == 2) Assert.AreEqual(half, at, 0.1f, "노래의 가운데에서 인사말이 바뀌어야 한다");
             }
+            shownAt.Add((at, lights.Average(light => light.startSize > 0f ? light.startColor.a / 255f : 0f)));
             return false;
         }, 15f, "캐롤이 끝나야 한다");
-        Debug.Log($"[글자] 캐롤 {songEnd:F2}초, 글자 {textEnd:F2}초, 글자 가운데 {middles[0]:F3}부터 {middles[^1]:F3}까지");
+        Debug.Log($"[글자] 캐롤 {songEnd:F2}초, 글자 {textEnd:F2}초");
+        Assert.AreEqual(2, places.Count, "불빛의 자리는 인사말이 바뀔 때만 달라져야 한다");
         float ShownAt(float at) => shownAt.OrderBy(moment => Mathf.Abs(moment.at - at)).First().shown;
         Assert.AreEqual(song, songEnd, 0.2f, "캐롤이 끝까지 울려야 한다");
         Assert.AreEqual(songEnd, textEnd, 0.2f, "글자가 캐롤과 함께 끝나야 한다");
-        Assert.Less(ShownAt(half), 0.2f, "가운데에서 글자가 바뀌어야 한다");
-        foreach (float at in new[] { half - 0.3f, half + 0.3f, song - 0.6f }) Assert.That(ShownAt(at), Is.InRange(0.15f, 0.85f), $"{at}초에는 옅어지거나 나타나는 중이어야 한다");
-        foreach (float at in new[] { half - 1f, half + 1f, song - 1.5f }) Assert.AreEqual(1f, ShownAt(at), 0.01f, $"{at}초에는 다 보여야 한다");
-        foreach (Vector2 middle in middles) Assert.Less(Vector2.Distance(middles[0], middle), 0.01f, "두 줄이 같은 자리의 가운데에 떠야 한다");
+        Assert.Less(ShownAt(half), 0.1f, "앞의 불빛이 다 꺼진 뒤에 다음 불빛이 켜져야 한다");
+        foreach (float at in new[] { 1.2f, half - 0.5f, half + 1.2f, song - 0.5f }) Assert.That(ShownAt(at), Is.InRange(0.1f, 0.9f), $"{at}초에는 하나씩 켜지거나 꺼지는 중이어야 한다");
+        foreach (float at in new[] { 3.5f, half + 3.5f }) Assert.Greater(ShownAt(at), 0.8f, $"{at}초에는 다 보여야 한다"); // 돌아다니는 것에 닿은 불빛은 꺼져 있다.
         yield return Until(() => { Assert.IsFalse(carol.isPlaying, "한 번만 울려야 한다"); return !ending.IsPlaying; }, 5f, "장면이 끝나야 한다");
     }
 

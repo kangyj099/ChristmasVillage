@@ -1,4 +1,4 @@
-"""눈송이, 글자 불꽃, 별 그림을 그린다. 색은 게임에서 곱한다.
+"""눈송이, 성냥 불꽃, 글자를 이루는 불빛 그림을 그린다. 색은 게임에서 곱한다.
 
 실행: <블렌더 폴더>/5.2/python/bin/python.exe Tools/draw_dots.py
 """
@@ -30,13 +30,6 @@ def save(name, color, alpha):
 
 OUT.mkdir(parents=True, exist_ok=True)
 save("Snowflake.png", np.ones((SIZE, SIZE, 3)), falloff(0.35, 0.95))
-angle = np.arctan2(x, -y)
-swing = np.abs((angle / (2 * np.pi) * 5) % 1 - 0.5) * 2  # 뾰족한 끝에서 1, 오목한 곳에서 0
-edge = 0.5 + 0.4 * swing ** 1.3  # 모서리가 둥근 다섯 갈래 별
-shape = np.clip((edge - distance) / 0.06 + 0.5, 0, 1)
-shade = np.clip(0.8 + 0.3 * (edge - distance), 0, 1)
-save("Star.png", np.dstack([shade] * 3), shape)
-save("Spark.png", np.ones((SIZE, SIZE, 3)), falloff(0.8, 0.95))
 
 
 def drop(bottom, top, width):
@@ -54,3 +47,16 @@ for bottom, top, width, color in ((-0.62, 0.86, 0.36, (0.98, 0.52, 0.2)), (-0.56
     flame = flame * (1 - inside[..., None]) + np.array(color) * inside[..., None]
     alpha = np.maximum(alpha, inside)
 save("Flame.png", flame, alpha)
+
+# 글자를 이루는 불빛 알. 테두리 없이 서서히 사라지고, 밝은 하늘에 묻히지 않게 바깥으로 갈수록 색이 조금 진해진다.
+inner = falloff(0.2, 0.9)[..., None]
+save("Bulb.png", inner + (1 - inner) * np.array((0.9, 0.66, 0.36)), falloff(0.3, 1.0))
+
+# 불빛이 켜질 때 둘레에 피는 막대 불꽃. 가는 줄기 끝에 알갱이가 하나씩 달렸다.
+sparkle = np.zeros((SIZE, SIZE))
+for i, reach in enumerate((0.9, 0.62, 0.8, 0.68, 0.88, 0.6, 0.78, 0.66, 0.84)):
+    turn = 2 * np.pi * i / 9
+    along, side = x * np.cos(turn) + y * np.sin(turn), np.abs(y * np.cos(turn) - x * np.sin(turn))
+    stem = np.clip((0.022 - side) / 0.02 + 0.5, 0, 1) * np.clip((along - 0.3) / 0.25, 0, 1) * (along < reach)
+    sparkle = np.maximum(sparkle, np.maximum(stem * 0.8, np.clip((0.05 - np.hypot(along - reach, side)) / 0.03 + 0.5, 0, 1)))
+save("Sparkle.png", np.ones((SIZE, SIZE, 3)), sparkle)

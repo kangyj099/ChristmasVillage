@@ -134,11 +134,14 @@ public static class VillageBuilder
         fading.EnableKeyword("_SIGHT_FADE");
         EndingSequence ending = new GameObject("Ending").AddComponent<EndingSequence>();
         SightClearer sight = ending.gameObject.AddComponent<SightClearer>();
+        GreetingLights greeting = ending.gameObject.AddComponent<GreetingLights>();
+        Set(greeting, ("glows", MakeLights(ending.transform, "Glows", "Snowflake", 0)), ("bulbs", MakeLights(ending.transform, "Bulbs", "Bulb", 1)), ("cores", MakeLights(ending.transform, "Cores", "Snowflake", 2)), ("sparkles", MakeLights(ending.transform, "Sparkles", "Sparkle", 3)),
+            ("dotText", AssetDatabase.LoadAssetAtPath<TextAsset>(DataDir + "GreetingLights.txt")), ("sight", sight), ("walkers", new[] { cardigan, rudolph, cart }.Select(walker => walker.GetComponent<Collider>()).ToArray()));
         AudioSource carol = ending.gameObject.AddComponent<AudioSource>();
         (carol.clip, carol.playOnAwake, carol.loop, carol.spatialBlend) = (LoadSound(CarolPath), false, false, 0f);
         Set(sight, ("solid", solid), ("fading", fading), ("blockerLayers", (LayerMask)(1 << SeeThroughLayer)));
         Set(ending, ("inventory", inventory), ("match", match), ("followCamera", follow), ("player", player.transform), ("tree", tree.GetComponent<Npc>()), ("sight", sight), ("heldMatch", player.GetComponentInChildren<HeldMatch>(true)),
-            ("sparks", MakeSparks(ending.transform, "Sparks", "Spark", 2)), ("halos", MakeSparks(ending.transform, "Halos", "Snowflake", 0)), ("stars", MakeSparks(ending.transform, "Stars", "Star", 1)), ("dotText", AssetDatabase.LoadAssetAtPath<TextAsset>(DataDir + "GreetingText.txt")), ("carol", carol));
+            ("greeting", greeting), ("carol", carol));
 
         RudolphPatrol patrol = rudolph.GetComponent<RudolphPatrol>();
         Set(patrol, ("center", tree.transform), ("cart", cart.transform), ("player", player.transform));
@@ -471,14 +474,14 @@ public static class VillageBuilder
         snow.GetComponent<ParticleSystemRenderer>().sharedMaterial = ParticlePaint("Snowflake");
     }
 
-    static ParticleSystem MakeSparks(Transform parent, string name, string picture, int order)
+    static ParticleSystem MakeLights(Transform parent, string name, string picture, int order)
     {
         ParticleSystem sparks = new GameObject(name).AddComponent<ParticleSystem>();
         sparks.transform.SetParent(parent);
         ParticleSystem.MainModule main = sparks.main;
         (main.playOnAwake, main.loop, main.simulationSpace) = (false, false, ParticleSystemSimulationSpace.World);
         ParticleSystem.EmissionModule emission = sparks.emission;
-        emission.enabled = false; // 자리는 EndingSequence가 직접 정한다.
+        emission.enabled = false; // 자리는 GreetingLights가 직접 정한다.
 
         ParticleSystemRenderer look = sparks.GetComponent<ParticleSystemRenderer>();
         (look.sharedMaterial, look.sortingOrder) = (ParticlePaint(picture), order);

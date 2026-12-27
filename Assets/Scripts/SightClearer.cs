@@ -24,6 +24,9 @@ public class SightClearer : MonoBehaviour
     /// <summary>숨긴 것이 하나도 없는지.</summary>
     public bool IsRestored => hidden.Count == 0;
 
+    /// <summary>wall이 숨긴 집이나 나무의 충돌체인지.</summary>
+    public bool Hides(Collider wall) => wall.GetComponentInChildren<SightBlocker>() is SightBlocker blocker && hidden.Contains(blocker.Look);
+
     public void Clear(Vector3 eye, Npc tree)
     {
         ShowAll();
