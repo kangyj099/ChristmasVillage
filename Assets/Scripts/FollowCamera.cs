@@ -1,0 +1,166 @@
+using UnityEngine;
+
+/// <summary>플레이어를 뒤에서 따라가는 카메라. 사이에 벽이나 나무가 있으면 앞으로 당겨 온다. 대화할 때는 두 사람을, 성냥을 쓸 때는 캐릭터의 눈으로 본다.</summary>
+[RequireComponent(typeof(Camera))]
+public class FollowCamera : MonoBehaviour
+{
+    [SerializeField] Transform target;
+    [Tooltip("플레이어 발에서 바라보는 자리까지의 높이 (미터)")]
+    [SerializeField] float focusHeight = 2.2f;
+    [SerializeField] float distance = 5f;
+    [Tooltip("위아래 각도의 처음 값과 한계 (도)")]
+    [SerializeField] float pitch = 10f;
+    [SerializeField] float minPitch = -5f;
+    [SerializeField] float maxPitch = 50f;
+    [Tooltip("화면 너비만큼 끌었을 때 도는 각도")]
+    [SerializeField] float degreesPerScreen = 180f;
+    [Tooltip("가림을 살피는 공의 반지름 (미터)")]
+    [SerializeField] float probeRadius = 0.25f;
+    [SerializeField] LayerMask blockers;
+    [Header("대화할 때. 플레이어의 어깨 뒤에서 두 사람을 비스듬히 본다.")]
+    [Tooltip("두 사람을 잇는 줄에서 옆으로 비킨 각도 (도). 앞의 것이 막히면 다음 것을 쓴다.")]
+    [SerializeField] float[] talkSides = { 35f, 60f, 90f, 120f };
+    [Tooltip("바라보는 자리의 높이. 대화창이 아래쪽을 가려서 허리보다 높게 잡는다. (미터)")]
+    [SerializeField] float talkFocusHeight = 1.5f;
+    [SerializeField] float talkPitch = 6f;
+    [SerializeField] float talkDistance = 3.8f;
+    [Tooltip("상대가 클 때 물러나는 거리. 상대 키의 몇 배인지")]
+    [SerializeField] float talkDistancePerHeight = 1.7f;
+    [Tooltip("대화 화면으로 오가는 데 걸리는 시간 (초)")]
+    [SerializeField] float talkBlendTime = 0.6f;
+    [Tooltip("대화 화면의 방향으로 도는 빠르기 (1초에 도는 각도)")]
+    [SerializeField] float talkTurnSpeed = 240f;
+
+    [Header("성냥을 쓸 때. 머리 위를 넘어 눈앞으로 내려가, 캐릭터가 보는 것을 보여 준다.")]
+    [SerializeField] float eyeHeight = 1.5f;
+    [Tooltip("몸 가운데에서 앞으로 나온 거리. 머리카락이 화면에 걸리지 않을 만큼 나온다. (미터)")]
+    [SerializeField] float eyeForward = 0.13f;
+    [Tooltip("보는 것이 화면 높이에서 차지하는 비율. 멀면 이만큼 보일 때까지 당겨 본다.")]
+    [SerializeField] float eyeSubjectShare = 0.8f;
+    [Tooltip("가장 많이 당겼을 때의 시야각 (도)")]
+    [SerializeField] float eyeMinFieldOfView = 26f;
+    [Tooltip("눈앞까지 다가가는 데 걸리는 시간 (초)")]
+    [SerializeField] float eyeTime = 1.6f;
+    [Tooltip("다가가기 전에 보는 것 쪽으로 도는 빠르기 (1초에 도는 각도)")]
+    [SerializeField] float eyeTurnSpeed = 240f;
+
+    float yaw;
+    float groundHeight;
+    bool throughEyes;
+    float eyeBlend;
+    float eyeYaw;
+    float eyePitch;
+    float eyeFieldOfView;
+    float yawBefore;
+    float fieldOfView;
+    Camera lens;
+    Npc speaker;
+    Vector3 talkFocus;
+    float talkRoom;
+    float talkYaw;
+    float talkBlend;
+
+    bool IsWatchingTalk => speaker != null && speaker.IsTalking;
+
+    /// <summary>플레이어가 선 자리. 눈길의 턱을 넘을 때 화면이 튀지 않게 높이는 처음 값을 쓴다.</summary>
+    Vector3 Feet => new(target.position.x, groundHeight, target.position.z);
+
+    /// <summary>캐릭터의 눈앞에 다 다가갔는지.</summary>
+    public bool IsAtEyes => throughEyes && eyeBlend == 1f;
+    /// <summary>눈앞에서 물러나 원래 자리와 방향으로 돌아왔는지.</summary>
+    public bool IsBack => !throughEyes && eyeBlend == 0f && yaw == yawBefore;
+    /// <summary>눈앞에 내려선 정도. 뒤에서 볼 때 0, 눈앞에서 1.</summary>
+    public float Closeness => Mathf.SmoothStep(0f, 1f, (eyeBlend - 0.5f) / 0.5f);
+    public float FieldOfView => lens.fieldOfView;
+    /// <summary>당겨 보지 않을 때의 시야각.</summary>
+    public float WideFieldOfView => fieldOfView;
+    public float Aspect => lens.aspect;
+
+    void Awake()
+    {
+        lens = GetComponent<Camera>();
+        fieldOfView = lens.fieldOfView;
+        (yaw, groundHeight) = (target.eulerAngles.y, target.position.y);
+        yawBefore = yaw;
+    }
+
+    public void Turn(Vector2 dragPixels)
+    {
+        if (!IsBack || IsWatchingTalk) return;
+        float degreesPerPixel = degreesPerScreen / Screen.width;
+        yawBefore = yaw += dragPixels.x * degreesPerPixel;
+        pitch = Mathf.Clamp(pitch - dragPixels.y * degreesPerPixel, minPitch, maxPitch);
+    }
+
+    /// <summary>대화가 끝날 때까지 두 사람을 함께 담는다. 카메라가 물러날 자리가 있고 지금 방향과 가까운 쪽을 고른다.</summary>
+    public void WatchTalk(Npc npc)
+    {
+        speaker = npc;
+        Vector3 toSpeaker = npc.transform.position - target.position;
+        toSpeaker.y = 0f;
+        talkFocus = Feet + toSpeaker / 2f + Vector3.up * talkFocusHeight;
+        talkRoom = Mathf.Max(talkDistance, npc.Height * talkDistancePerHeight);
+
+        float line = Quaternion.LookRotation(toSpeaker).eulerAngles.y;
+        float widest = -1f;
+        foreach (float side in talkSides)
+        {
+            float near = Mathf.Abs(Mathf.DeltaAngle(yaw, line + side)) < Mathf.Abs(Mathf.DeltaAngle(yaw, line - side)) ? side : -side;
+            foreach (float candidate in new[] { line + near, line - near })
+            {
+                float room = RoomBehind(talkFocus, Quaternion.Euler(talkPitch, candidate, 0f) * Vector3.back, talkRoom);
+                if (room > widest) (talkYaw, widest) = (candidate, room);
+            }
+            if (widest >= talkRoom) return;
+        }
+    }
+
+    /// <summary>캐릭터의 눈으로 subject에 선 것을 본다. 먼저 그쪽으로 돌고 나서 다가간다. 다가갈 눈의 자리를 돌려준다.</summary>
+    public Vector3 LookThroughEyes(Vector3 subject, float subjectHeight)
+    {
+        throughEyes = true;
+        yawBefore = yaw;
+        Vector3 toMiddle = subject + Vector3.up * subjectHeight / 2f - (target.position + Vector3.up * eyeHeight);
+        Vector3 look = Quaternion.LookRotation(toMiddle).eulerAngles;
+        (eyePitch, eyeYaw) = (Mathf.DeltaAngle(0f, look.x), look.y);
+        float subjectAngle = 2f * Mathf.Atan(subjectHeight / 2f / toMiddle.magnitude) * Mathf.Rad2Deg;
+        eyeFieldOfView = Mathf.Clamp(subjectAngle / eyeSubjectShare, eyeMinFieldOfView, fieldOfView);
+        return target.position + Vector3.up * eyeHeight + Quaternion.Euler(0f, eyeYaw, 0f) * Vector3.forward * eyeForward;
+    }
+
+    public void WatchPlayer() => throughEyes = false;
+
+    // 플레이어가 걸은 뒤의 자리를 따라가야 화면이 떨리지 않아 LateUpdate를 쓴다.
+    void LateUpdate()
+    {
+        if (IsWatchingTalk) yawBefore = yaw = Mathf.MoveTowardsAngle(yaw, talkYaw, talkTurnSpeed * Time.deltaTime);
+        talkBlend = Mathf.MoveTowards(talkBlend, IsWatchingTalk ? 1f : 0f, Time.deltaTime / talkBlendTime);
+
+        // 돌고 나서 다가가고, 다 물러난 뒤에 원래 방향으로 돈다. 눈앞에서 돌면 머리나 팔이 화면에 걸린다.
+        if (!throughEyes) eyeBlend = Mathf.MoveTowards(eyeBlend, 0f, Time.deltaTime / eyeTime);
+        else if (Mathf.DeltaAngle(yaw, eyeYaw) == 0f) eyeBlend = Mathf.MoveTowards(eyeBlend, 1f, Time.deltaTime / eyeTime);
+        if (eyeBlend == 0f) yaw = Mathf.MoveTowardsAngle(yaw, throughEyes ? eyeYaw : yawBefore, eyeTurnSpeed * Time.deltaTime);
+
+        float talk = Mathf.SmoothStep(0f, 1f, talkBlend);
+        float groundPitch = Mathf.Lerp(pitch, talkPitch, talk);
+        Vector3 focus = Vector3.Lerp(Feet + Vector3.up * focusHeight, talkFocus, talk);
+        Vector3 back = Quaternion.Euler(groundPitch, yaw, 0f) * Vector3.back;
+        Vector3 position = focus + back * RoomBehind(focus, back, Mathf.Lerp(distance, talkRoom, talk));
+
+        // 앞의 3/4 동안 머리 위까지 가고, 뒤의 절반 동안 눈높이로 내려간다.
+        float forward = Mathf.SmoothStep(0f, 1f, eyeBlend / 0.75f), down = Closeness;
+        Vector3 overHead = target.position + // 경계석을 밟고 서면 머리도 높아진다.
+            Vector3.up * focusHeight + Quaternion.Euler(0f, yaw, 0f) * Vector3.forward * eyeForward;
+        position = Vector3.Lerp(position, overHead, forward);
+        position.y = Mathf.Lerp(position.y, target.position.y + eyeHeight, down);
+        lens.fieldOfView = Mathf.Lerp(fieldOfView, eyeFieldOfView, down);
+        transform.SetPositionAndRotation(position, Quaternion.Euler(Mathf.Lerp(groundPitch, eyePitch, down), yaw, 0f));
+    }
+
+    /// <summary>가리는 것 없이 카메라가 물러날 수 있는 거리.</summary>
+    float RoomBehind(Vector3 focus, Vector3 back, float wanted)
+    {
+        bool blocked = Physics.SphereCast(focus, probeRadius, back, out RaycastHit hit, wanted, blockers, QueryTriggerInteraction.Ignore);
+        return blocked ? hit.distance : wanted;
+    }
+}
