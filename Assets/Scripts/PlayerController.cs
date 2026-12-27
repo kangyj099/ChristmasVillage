@@ -10,7 +10,7 @@ public class PlayerController : MonoBehaviour
     [SerializeField] InputActionReference moveAction;
     [SerializeField] InputActionReference talkAction;
     [Tooltip("걷는 빠르기 (1초에 가는 미터)")]
-    [SerializeField] float walkSpeed = 2f;
+    [SerializeField] float walkSpeed = 1f;
     [Tooltip("이보다 느리면 서 있는 것으로 본다 (1초에 가는 미터)")]
     [SerializeField] float stillSpeed = 0.1f;
     [Tooltip("몸을 돌리는 빠르기 (1초에 도는 각도)")]

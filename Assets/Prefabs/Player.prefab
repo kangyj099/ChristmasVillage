@@ -393,7 +393,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: ChristmasVillage::PlayerController
   moveAction: {fileID: -1680190386980627800, guid: 052faaac586de48259a63d0c4782560b, type: 3}
   talkAction: {fileID: 1781555164194001046, guid: 052faaac586de48259a63d0c4782560b, type: 3}
-  walkSpeed: 2
+  walkSpeed: 1
   stillSpeed: 0.1
   turnSpeed: 540
   talkDistance: 1.8

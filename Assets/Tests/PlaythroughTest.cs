@@ -162,7 +162,7 @@ public class PlaythroughTest
         yield return Wait(1f);
         InputSystem.QueueStateEvent(keyboard, new KeyboardState());
         yield return null;
-        Assert.Greater(Vector3.Distance(start, player.position), 1.4f, "W로 걸어야 한다");
+        Assert.Greater(Vector3.Distance(start, player.position), 0.7f, "W로 걸어야 한다");
 
         yield return WalkTo("Npc_Rudolph");
         yield return Press(Key.E);
