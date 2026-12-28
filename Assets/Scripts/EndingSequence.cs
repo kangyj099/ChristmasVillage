@@ -37,7 +37,7 @@ public class EndingSequence : MonoBehaviour
     {
         IsPlaying = true;
         heldMatch.gameObject.SetActive(true);
-        Vector3 eye = followCamera.LookThroughEyes(tree.transform.position, tree.Height);
+        Vector3 eye = followCamera.LookThroughEyes(tree.transform.position, tree.Height, greeting.Reach);
         sight.Clear(eye, tree);
 
         Vector3 toTree = tree.transform.position - player.position;
@@ -50,8 +50,7 @@ public class EndingSequence : MonoBehaviour
         }
 
         carol.Play();
-        float halfHeight = Mathf.Tan(followCamera.FieldOfView * Mathf.Deg2Rad / 2f);
-        yield return greeting.Shine(new Pose(followCamera.transform.position, followCamera.transform.rotation), halfHeight, followCamera.Aspect, carol.clip.length);
+        yield return greeting.Shine(new Pose(followCamera.transform.position, followCamera.transform.rotation), carol.clip.length);
 
         followCamera.WatchPlayer();
         heldMatch.PutAway();

@@ -17,10 +17,10 @@ public class HeldMatch : MonoBehaviour
 
     [SerializeField] Transform fire;
     [SerializeField] FollowCamera view;
-    [Tooltip("캐릭터의 눈으로 볼 때 불꽃의 자리. 화면 가운데가 0, 오른쪽과 위쪽 끝이 1이다. 글자보다 오른쪽에 둔다.")]
-    [SerializeField] Vector2 viewPlace = new(0.87f, -0.52f);
+    [Tooltip("캐릭터의 눈으로 볼 때 화면 오른쪽 아래 모서리에서 불꽃까지 (미터)")]
+    [SerializeField] Vector2 fromCorner = new(0.045f, 0.077f); // [임시]
     [Tooltip("그때 카메라에서 떨어진 거리 (미터)")]
-    [SerializeField] float viewDepth = 0.36f;
+    [SerializeField] float viewDepth = 0.46f; // [임시]
     [Tooltip("불꽃이 일렁이는 정도와 빠르기")]
     [SerializeField] Vector2 flicker = new(0.09f, 11f);
 
@@ -47,11 +47,9 @@ public class HeldMatch : MonoBehaviour
         Point(lowerArm, hand, body * lowerArmDirection, weight);
 
         Transform eye = view.transform;
-        float unit = viewDepth * Mathf.Tan(view.FieldOfView * Mathf.Deg2Rad / 2f);
-        Vector3 inView = eye.position + eye.forward * viewDepth + (eye.right * (viewPlace.x * view.Aspect) + eye.up * viewPlace.y) * unit;
+        float halfHeight = viewDepth * Mathf.Tan(view.FieldOfView * Mathf.Deg2Rad / 2f);
+        Vector3 inView = eye.position + eye.forward * viewDepth + eye.right * (halfHeight * view.Aspect - fromCorner.x) + eye.up * (fromCorner.y - halfHeight);
         transform.SetPositionAndRotation(Vector3.Lerp(hand.position + body * offset, inView, view.Closeness), Quaternion.Slerp(body, eye.rotation, view.Closeness));
-        // 당겨 볼 때도 화면에서 같은 크기로 보이게 한다.
-        transform.localScale = Vector3.one * Mathf.Lerp(1f, view.FieldOfView / view.WideFieldOfView, view.Closeness);
         fire.rotation = eye.rotation;
         fire.localScale = fireSize * (1f + flicker.x * Mathf.Sin(Time.time * flicker.y) * Mathf.Sin(Time.time * flicker.y * 0.37f));
         if (lowering && raised == 0f) gameObject.SetActive(false);

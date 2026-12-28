@@ -50,8 +50,8 @@ public class FollowCamera : MonoBehaviour
     [SerializeField] float eyeForward = 0.13f;
     [Tooltip("보는 것이 화면 높이에서 차지하는 비율. 멀면 이만큼 보일 때까지 당겨 본다.")]
     [SerializeField] float eyeSubjectShare = 0.8f;
-    [Tooltip("가장 많이 당겼을 때의 시야각 (도)")]
-    [SerializeField] float eyeMinFieldOfView = 26f;
+    [Tooltip("앞에 뜨는 글자가 화면에서 차지하는 가장 큰 비율. 글자가 넘치면 이만큼이 될 때까지 넓게 본다.")]
+    [SerializeField] float eyeTextShare = 0.8f;
     [Tooltip("눈앞까지 다가가는 데 걸리는 시간 (초)")]
     [SerializeField] float eyeTime = 1.6f;
     [Tooltip("다가가기 전에 보는 것 쪽으로 도는 빠르기 (1초에 도는 각도)")]
@@ -72,7 +72,8 @@ public class FollowCamera : MonoBehaviour
     float eyeBlend;
     float eyeYaw;
     float eyePitch;
-    float eyeFieldOfView;
+    float eyeSubjectAngle;
+    Vector2 eyeText; // 눈길에서 글자 끝까지 (눈에서 1미터 떨어진 곳에서 잰 길이)
     float yawBefore;
     float fieldOfView;
     Camera lens;
@@ -94,8 +95,6 @@ public class FollowCamera : MonoBehaviour
     /// <summary>눈앞에 내려선 정도. 뒤에서 볼 때 0, 눈앞에서 1.</summary>
     public float Closeness => Mathf.SmoothStep(0f, 1f, (eyeBlend - 0.5f) / 0.5f);
     public float FieldOfView => lens.fieldOfView;
-    /// <summary>당겨 보지 않을 때의 시야각.</summary>
-    public float WideFieldOfView => fieldOfView;
     public float Aspect => lens.aspect;
 
     void Awake()
@@ -138,17 +137,27 @@ public class FollowCamera : MonoBehaviour
         }
     }
 
-    /// <summary>캐릭터의 눈으로 subject에 선 것을 본다. 먼저 그쪽으로 돌고 나서 다가간다. 다가갈 눈의 자리를 돌려준다.</summary>
-    public Vector3 LookThroughEyes(Vector3 subject, float subjectHeight)
+    /// <summary>캐릭터의 눈으로 subject에 선 것과 그 앞에 뜨는 글자를 본다. 먼저 그쪽으로 돌고 나서 다가간다. 다가갈 눈의 자리를 돌려준다.</summary>
+    public Vector3 LookThroughEyes(Vector3 subject, float subjectHeight, Vector2 text)
     {
         throughEyes = true;
         yawBefore = yaw;
         Vector3 toMiddle = subject + Vector3.up * subjectHeight / 2f - (target.position + Vector3.up * eyeHeight);
         Vector3 look = Quaternion.LookRotation(toMiddle).eulerAngles;
         (eyePitch, eyeYaw) = (Mathf.DeltaAngle(0f, look.x), look.y);
-        float subjectAngle = 2f * Mathf.Atan(subjectHeight / 2f / toMiddle.magnitude) * Mathf.Rad2Deg;
-        eyeFieldOfView = Mathf.Clamp(subjectAngle / eyeSubjectShare, eyeMinFieldOfView, fieldOfView);
+        eyeSubjectAngle = 2f * Mathf.Atan(subjectHeight / 2f / toMiddle.magnitude) * Mathf.Rad2Deg;
+        eyeText = text;
         return target.position + Vector3.up * eyeHeight + Quaternion.Euler(0f, eyeYaw, 0f) * Vector3.forward * eyeForward;
+    }
+
+    /// <summary>눈앞에서의 시야각. 트리에 맞춰 당기되, 글자가 다 들어오는 것보다 좁히지 않는다. 도중에 휴대폰을 돌려도 맞게 바뀐다.</summary>
+    float EyeFieldOfView
+    {
+        get
+        {
+            float forText = 2f * Mathf.Atan(Mathf.Max(eyeText.x / lens.aspect, eyeText.y) / eyeTextShare) * Mathf.Rad2Deg;
+            return Mathf.Max(forText, Mathf.Min(eyeSubjectAngle / eyeSubjectShare, fieldOfView));
+        }
     }
 
     public void WatchPlayer() => throughEyes = false;
@@ -185,7 +194,7 @@ public class FollowCamera : MonoBehaviour
         swayedFor = IsAtEyes ? swayedFor + Time.deltaTime : eyeBlend == 0f ? 0f : swayedFor;
         float swing = swayedFor * 2f * Mathf.PI / eyeSwayTime;
         position += transform.right * (eyeSway * Mathf.Sin(swing) * down) + Vector3.up * (eyeSway * 0.3f * Mathf.Sin(swing * 0.6f) * down);
-        lens.fieldOfView = Mathf.Lerp(fieldOfView, eyeFieldOfView, down);
+        lens.fieldOfView = Mathf.Lerp(fieldOfView, EyeFieldOfView, down);
         // 가파르게 내려다보던 중이었으면 머리 위에 닿기 전에 각도를 낮춘다. 그대로 지나가면 머리 안쪽이 비친다.
         float eyeward = Mathf.Lerp(Mathf.Lerp(groundPitch, pitch, forward), eyePitch, down);
         transform.SetPositionAndRotation(position, Quaternion.Euler(eyeward, yaw, 0f));

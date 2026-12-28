@@ -20,12 +20,11 @@ public class GreetingLights : MonoBehaviour
     [SerializeField] Collider[] walkers;
     [SerializeField] SightClearer sight;
 
-    [Header("화면에서의 자리와 크기. 1은 화면 높이의 절반이다.")]
-    [Tooltip("화면 너비에서 글자가 차지하는 비율")]
-    [SerializeField] float textWidth = 0.72f; // [임시]
-    [Tooltip("글자 자리를 정할 때 쓰는 가장 넓은 화면 비율. 더 넓은 화면에서는 양옆이 남는다.")]
-    [SerializeField] float widestAspect = 16f / 9f;
-    [SerializeField] float textCenter = 0.4f;
+    [Header("글자의 크기와 자리. 눈에서 1미터 떨어진 곳에서 잰 길이 (미터). 화면 모양과 카메라 배율이 달라도 늘 같다.")]
+    [Tooltip("소문자 x의 높이")]
+    [SerializeField] float letterSize = 0.074f; // [임시]
+    [Tooltip("눈길에서 글자 가운데까지 올라간 높이")]
+    [SerializeField] float textRise = 0.14f; // [임시]
     [Tooltip("가운데 거리에 있는 불빛 알의 지름. 가장자리가 옅어져 이보다 작아 보인다. 글자 크기에 대한 비율이다.")]
     [SerializeField] float bulbSize = 0.336f; // [임시]
     [Tooltip("알마다 크기가 다른 정도")]
@@ -67,18 +66,28 @@ public class GreetingLights : MonoBehaviour
 
     ParticleSystem.Particle[] glow, bulb, core, sparkle; // 프레임마다 다시 채워 쓴다.
 
+    /// <summary>눈길에서 글자의 가장 먼 끝까지. x는 옆으로, y는 위아래로 벌어진 정도이고 눈에서 1미터 떨어진 곳에서 잰다. 카메라가 이만큼 담는다.</summary>
+    public Vector2 Reach
+    {
+        get
+        {
+            Vector2[] places = ReadDots().SelectMany(line => line).Select(Place).ToArray();
+            return new Vector2(places.Max(place => Mathf.Abs(place.x)), places.Max(place => Mathf.Abs(place.y)));
+        }
+    }
+
+    Vector2 Place(Vector2 dot) => dot * letterSize + Vector2.up * textRise;
+
     /// <summary>글자 줄마다 time을 똑같이 나눠 차례로 켰다가 끈다. eye가 보는 쪽에 띄운다.</summary>
-    public IEnumerator Shine(Pose eye, float halfHeight, float aspect, float time)
+    public IEnumerator Shine(Pose eye, float time)
     {
         Vector2[][] lines = ReadDots();
-        // 눈에서 1미터 떨어진 곳에서 잰 글자 크기
-        float unit = 2f * textWidth * Mathf.Min(aspect, widestAspect) / lines.Max(line => line.Max(dot => dot.x) - line.Min(dot => dot.x)) * halfHeight;
         float lineTime = time / lines.Length, start = Time.time;
         int most = lines.Max(line => line.Length);
         (glow, bulb, core, sparkle) = (new ParticleSystem.Particle[most], new ParticleSystem.Particle[most], new ParticleSystem.Particle[most], new ParticleSystem.Particle[most]);
         for (int n = 0; n < lines.Length; n++)
         {
-            List<Light> lights = Hang(lines[n], eye, unit, halfHeight, lineTime);
+            List<Light> lights = Hang(lines[n], eye, lineTime);
             for (float age = Time.time - start - n * lineTime; age < lineTime; age = Time.time - start - n * lineTime)
             {
                 Draw(lights, age);
@@ -100,20 +109,21 @@ public class GreetingLights : MonoBehaviour
     }).ToArray()).ToArray();
 
     /// <summary>눈에서 글자의 점마다 선을 긋고, 그 선 위의 서로 다른 거리에 불빛을 건다.</summary>
-    List<Light> Hang(Vector2[] dots, Pose eye, float unit, float halfHeight, float lineTime)
+    List<Light> Hang(Vector2[] dots, Pose eye, float lineTime)
     {
         float width = dots.Max(dot => dot.x) - dots.Min(dot => dot.x);
         List<Light> lights = new();
         for (int i = 0; i < dots.Length; i++)
         {
-            Vector3 way = eye.rotation * new Vector3(dots[i].x * unit, dots[i].y * unit + textCenter * halfHeight, 1f);
+            Vector2 place = Place(dots[i]);
+            Vector3 way = eye.rotation * new Vector3(place.x, place.y, 1f);
             float room = Mathf.Max(ClearRoom(eye.position, way), closest), near = Mathf.Min(nearest, room);
             float depth = Mathf.Lerp(near, room, i * GoldenRatio % 1f), middle = Mathf.Sqrt(near * room);
             lights.Add(new Light
             {
                 Place = eye.position + way * depth,
                 // 멀수록 작게 보여야 깊이가 느껴지지만, 거리만큼 다 작아지면 글자가 읽히지 않아 일부만 따른다.
-                Size = bulbSize * unit * middle * Mathf.Pow(depth / middle, sizeByDepth) * (1f + Random.Range(-sizeVariety, sizeVariety)),
+                Size = bulbSize * letterSize * middle * Mathf.Pow(depth / middle, sizeByDepth) * (1f + Random.Range(-sizeVariety, sizeVariety)),
                 Color = colors[Random.Range(0, colors.Length)],
             });
         }
