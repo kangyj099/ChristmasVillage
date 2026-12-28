@@ -1,4 +1,4 @@
 {
     "name": "ChristmasVillage",
-    "references": ["Unity.InputSystem", "UnityEngine.UI"]
+    "references": ["Unity.InputSystem", "UnityEngine.UI", "Unity.RenderPipelines.Universal.Runtime"]
 }
