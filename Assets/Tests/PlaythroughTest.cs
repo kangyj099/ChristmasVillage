@@ -15,7 +15,6 @@ using UnityEngine.UI;
 public class PlaythroughTest
 {
     const float FrameTime = 1f / 30f;
-    const int ShotHeight = 900;
     const float BiggestHead = 0.33f; // 앞으로 커질 머리와 머리카락까지 넉넉히 잡은 반지름 (미터)
     static readonly string[] YesReplies = { "네가 있어서 올해가 따듯했던 거구나", "네 덕분에 세상이 조금 따듯해졌어", "내년에도 잘 부탁해", "그렇구나, 고마워" };
     static readonly string[] NoReplies = { "그럼 한 바퀴 돌고 올게. 다시 생각해 봐.", "솔직하네. 내년엔 착하게 살자!", "괜찮아, 올해 아직 남았어." };
@@ -26,6 +25,7 @@ public class PlaythroughTest
     Transform player;
     Inventory inventory;
     EndingSequence ending;
+    int gameFrameRate; // 시험이 손대기 전에 게임이 정해 둔 값
 
     [UnitySetUp]
     public IEnumerator Open()
@@ -35,6 +35,7 @@ public class PlaythroughTest
         InputSystem.settings.backgroundBehavior = InputSettings.BackgroundBehavior.IgnoreFocus;
         InputSystem.settings.editorInputBehaviorInPlayMode = InputSettings.EditorInputBehaviorInPlayMode.AllDeviceInputAlwaysGoesToGameView;
         Time.captureDeltaTime = FrameTime;
+        (gameFrameRate, Application.targetFrameRate) = (Application.targetFrameRate, -1); // 시험은 기다리지 않고 빨리 돌린다.
         touch = InputSystem.AddDevice<Touchscreen>();
         keyboard = InputSystem.AddDevice<Keyboard>();
         yield return SceneManager.LoadSceneAsync("Village");
@@ -59,8 +60,13 @@ public class PlaythroughTest
         if (pad != null) InputSystem.RemoveDevice(pad);
         pad = null;
         Time.captureDeltaTime = 0f;
+        Application.targetFrameRate = gameFrameRate;
         AudioListener.volume = 1f;
     }
+
+    /// <summary>정해 두지 않으면 휴대폰에서는 30장으로 돈다.</summary>
+    [Test]
+    public void GameAsksForSixtyFrames() => Assert.AreEqual(60, gameFrameRate);
 
     [UnityTest, Timeout(100000)]
     public IEnumerator TouchFromStartToMatch()
@@ -179,6 +185,83 @@ public class PlaythroughTest
         yield return Press(Key.E);
         Assert.IsNull(Find("DialoguePanel"));
         Assert.AreEqual(1, inventory.Items.Count);
+    }
+
+    /// <summary>세로와 가로의 여러 화면 비율에서 창과 버튼을 하나씩 띄워, 화면 밖으로 나가거나 글자가 잘리는 것이 없는지 본다.</summary>
+    [UnityTest, Timeout(60000)]
+    public IEnumerator UiFitsInside([Values("1080x2520", "1170x2532", "750x1334", "1536x2048", "2048x1536", "1334x750", "2532x1170")] string size)
+    {
+        int[] sides = size.Split('x').Select(int.Parse).ToArray();
+        Canvas canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
+        DialogueWindow dialogue = canvas.GetComponent<DialogueWindow>();
+        InventoryWindow bag = canvas.GetComponent<InventoryWindow>();
+        QuitWindow quit = canvas.GetComponent<QuitWindow>();
+        DialogueData asks = Resources.FindObjectsOfTypeAll<DialogueData>().First(data => data.Choices.Length == 2);
+        ItemData match = asks.Choices.Select(choice => choice.Gift).First(gift => gift != null);
+        string longest = YesReplies.Concat(NoReplies).OrderBy(reply => reply.Length).Last();
+
+        yield return WalkTo("Npc_Rudolph"); // 말 걸기 버튼까지 띄워 둔다.
+        RenderTexture image = new(sides[0], sides[1], 24);
+        Camera.main.targetTexture = image;
+        (canvas.renderMode, canvas.worldCamera, canvas.planeDistance) = (RenderMode.ScreenSpaceCamera, Camera.main, 0.5f);
+
+        inventory.Add(match);
+        yield return null;
+        yield return AssertUiInside("TalkButton", "BagButton", "StickBase", "ItemNotice");
+        Find("BagButton").GetComponent<Button>().onClick.Invoke();
+        yield return AssertUiInside("BagPanel", "UseButton", "CloseButton");
+        bag.Close();
+        quit.Open();
+        yield return AssertUiInside("QuitPaper", "QuitYes", "QuitNo");
+        quit.Close();
+        dialogue.Show(asks, _ => { }, () => { });
+        yield return AssertUiInside("Bubble", "Choice1", "Choice2");
+        Find("Line").GetComponent<Text>().text = longest;
+        yield return AssertUiInside("Bubble");
+
+        dialogue.Cancel();
+        Camera.main.targetTexture = null;
+        canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+        yield return null;
+        image.Release();
+    }
+
+    /// <summary>창이 열릴 때와 버튼을 누를 때 소리가 나는지 본다. 코드로 새로 만든 "사용하기" 버튼도 본다.</summary>
+    [UnityTest, Timeout(40000)]
+    public IEnumerator ButtonsAndWindowsMakeSound()
+    {
+        AudioSource sound = UnityEngine.Object.FindFirstObjectByType<UiSound>().GetComponent<AudioSource>();
+        Assert.IsFalse(sound.isPlaying, "아무것도 누르지 않으면 조용해야 한다");
+        inventory.Add(Resources.FindObjectsOfTypeAll<DialogueData>().SelectMany(data => data.Choices).Select(choice => choice.Gift).First(gift => gift != null));
+        foreach (string button in new[] { "BagButton", "CloseButton", "BagButton", "UseButton" })
+        {
+            yield return new WaitForSecondsRealtime(0.5f);
+            Assert.IsFalse(sound.isPlaying, "소리가 짧게 끝나야 한다");
+            yield return Tap(button);
+            Assert.IsTrue(sound.isPlaying, button + "을 누르면 소리가 나야 한다");
+        }
+        yield return Until(() => !ending.IsPlaying, 60f, "성냥 장면이 끝나야 한다"); // 장면 도중에 시험을 끝내면 다음 시험이 오류를 본다.
+    }
+
+    /// <summary>이름을 준 것이 떠 있는지 보고, 보이는 그림과 글자가 모두 화면 안에 있는지 본다.</summary>
+    static IEnumerator AssertUiInside(params string[] shown)
+    {
+        yield return null;
+        yield return null;
+        foreach (string name in shown) Assert.IsNotNull(Find(name), name + "이 떠 있어야 한다");
+        Canvas canvas = UnityEngine.Object.FindFirstObjectByType<Canvas>();
+        Rect screen = ((RectTransform)canvas.transform).rect;
+        foreach (Graphic part in canvas.GetComponentsInChildren<Graphic>().Where(part => part.color.a > 0f))
+        {
+            RectTransform rect = part.rectTransform;
+            foreach (Vector2 corner in new[] { rect.rect.min, rect.rect.max })
+            {
+                Vector2 at = canvas.transform.InverseTransformPoint(rect.TransformPoint(corner));
+                Assert.IsTrue(at.x > screen.xMin - 1f && at.x < screen.xMax + 1f && at.y > screen.yMin - 1f && at.y < screen.yMax + 1f, $"{part.name}이 화면 밖으로 나간다: {at}, 화면 {screen}");
+            }
+            if (part is Text text && text.text != "")
+                Assert.AreEqual(text.text.Length, text.cachedTextGenerator.characterCountVisible, $"{part.name}의 글자가 잘린다: {text.text}");
+        }
     }
 
     /// <summary>안드로이드의 뒤로 가기는 Esc 키로 들어온다. 끝낼지 묻고, "응"을 골라야만 끝나는지 본다.</summary>
@@ -508,7 +591,7 @@ public class PlaythroughTest
             Vector3 point = tree.transform.position + Vector3.up * tree.Height * part;
             AssertOnScreen(point, "트리");
             foreach (RaycastHit hit in Physics.RaycastAll(eye.position, point - eye.position, Vector3.Distance(eye.position, point), ~WalkerLayer))
-                Assert.IsTrue(hit.collider.gameObject == tree.gameObject || Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()?.Look), $"{hit.collider.name}이 트리를 가린다");
+                Assert.IsTrue(hit.collider.gameObject == tree.gameObject || Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()), $"{hit.collider.name}이 트리를 가린다");
         }
         Assert.AreEqual(hides, Hidden().Any(), "트리를 가리는 집과 나무만 숨겨야 한다");
         if (shots != null) yield return Shot(shots + "_3text");
@@ -561,7 +644,6 @@ public class PlaythroughTest
         ParticleSystem.Particle[] lights = Lights();
         Assert.Greater(lights.Length, 150);
         Vector3 flame = Camera.main.WorldToViewportPoint(GameObject.Find("MatchFlame/Fire").transform.position);
-        float lowest = 1f, highest = 0f;
         foreach (ParticleSystem.Particle light in lights)
         {
             bool nearWalker = walkers.Any(walker => Vector3.Distance(walker.ClosestPoint(light.position), light.position) < 1f); // 막 지나간 것도 있다.
@@ -569,16 +651,21 @@ public class PlaythroughTest
             Assert.Greater(light.startSize, 0f, "불빛이 다 켜져 있어야 한다");
             AssertOnScreen(light.position, "불빛");
             Vector3 place = Camera.main.WorldToViewportPoint(light.position);
-            Assert.Less(place.x, flame.x - 0.03f, "글자가 성냥불과 겹친다");
-            (lowest, highest) = (Mathf.Min(lowest, place.y), Mathf.Max(highest, place.y));
+            Assert.IsTrue(place.x < flame.x - 0.03f || place.y > flame.y + 0.15f, $"글자가 성냥불과 겹친다. 글자 {place} 성냥불 {flame}");
             if (roomInFront)
                 foreach (RaycastHit hit in Physics.RaycastAll(eye, light.position - eye, Vector3.Distance(eye, light.position), ~WalkerLayer, QueryTriggerInteraction.Ignore))
-                    Assert.IsTrue(Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()?.Look), $"불빛을 {hit.collider.name}이 가린다");
+                    Assert.IsTrue(Hidden().Contains(hit.collider.GetComponentInChildren<SightBlocker>()), $"불빛을 {hit.collider.name}이 가린다");
         }
-        Assert.AreEqual(0.7f, (lowest + highest) / 2f, 0.03f, "어디서 쓰든 글자가 같은 높이에 떠야 한다");
-        float[] depths = lights.Select(light => Camera.main.transform.InverseTransformPoint(light.position).z).ToArray();
+        Vector3[] seen = lights.Select(light => Camera.main.transform.InverseTransformPoint(light.position)).ToArray();
+        float[] across = seen.Select(at => at.x / at.z).ToArray(), up = seen.Select(at => at.y / at.z).ToArray();
+        Debug.Log($"[글자] 폭 {across.Max() - across.Min():F3} 가운데 높이 {(up.Max() + up.Min()) / 2f:F3} 시야각 {Camera.main.fieldOfView:F1} 화면 비율 {Camera.main.aspect:F2}");
+        Assert.AreEqual(0.836f, across.Max() - across.Min(), 0.03f, "화면 모양이나 트리와의 거리가 달라도 글자 크기는 같아야 한다");
+        Assert.AreEqual(0.14f, (up.Max() + up.Min()) / 2f, 0.03f, "어디서 쓰든 글자가 같은 높이에 떠야 한다");
+        float[] depths = seen.Select(at => at.z).ToArray();
         Debug.Log($"[글자] 불빛까지 {depths.Min():F2}미터부터 {depths.Max():F2}미터까지");
-        if (roomInFront) Assert.Greater(depths.Max() - depths.Min(), 1.5f, "가까운 불빛과 먼 불빛이 섞여 있어야 한다");
+        // 트리 바로 앞에서는 트리까지가 짧아, 그 사이의 절반 넘게 퍼져 있는지 본다.
+        float room = Flat(GameObject.Find("Npc_Tree").transform.position - eye).magnitude - depths.Min();
+        if (roomInFront) Assert.Greater(depths.Max() - depths.Min(), Mathf.Min(1.5f, room / 2f), "가까운 불빛과 먼 불빛이 섞여 있어야 한다");
     }
 
     /// <summary>첫 불빛이 켜질 때 캐롤이 한 번 울리고, 앞 절반에는 첫 인사말만, 뒤 절반에는 다음 인사말만 보이다가 캐롤과 함께 끝나는지, 불빛의 자리가 움직이지 않는지 본다.</summary>
@@ -639,7 +726,7 @@ public class PlaythroughTest
         Assert.IsTrue(steps.loop);
         Assert.AreEqual(0f, steps.spatialBlend);
         Assert.Less(loudest, ending.GetComponent<AudioSource>().volume, "캐롤보다 작아야 한다");
-        Assert.AreEqual(2, UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "플레이어의 발자국과 캐롤에서만 소리가 나야 한다");
+        Assert.AreEqual(3, UnityEngine.Object.FindObjectsByType<AudioSource>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length, "플레이어의 발자국과 캐롤, UI에서만 소리가 나야 한다");
         Assert.IsFalse(steps.isPlaying, "서 있으면 나지 않아야 한다");
 
         yield return WalkTo("Npc_Cardigan");
@@ -733,15 +820,15 @@ public class PlaythroughTest
         Assert.IsNotNull(Find("BagButton"), "다시 돌아다닐 수 있어야 한다");
     }
 
-    static Renderer[] Hidden() => UnityEngine.Object.FindObjectsByType<SightBlocker>(FindObjectsSortMode.None).Select(blocker => blocker.Look)
-        .Where(look => look.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly).ToArray();
+    static SightBlocker[] Hidden() => UnityEngine.Object.FindObjectsByType<SightBlocker>(FindObjectsSortMode.None)
+        .Where(blocker => blocker.Looks.All(look => look.shadowCastingMode == UnityEngine.Rendering.ShadowCastingMode.ShadowsOnly)).ToArray();
 
     static void AssertVillageBack()
     {
-        foreach (SightBlocker blocker in UnityEngine.Object.FindObjectsByType<SightBlocker>(FindObjectsSortMode.None))
+        foreach (Renderer look in UnityEngine.Object.FindObjectsByType<SightBlocker>(FindObjectsSortMode.None).SelectMany(blocker => blocker.Looks))
         {
-            Assert.AreEqual("Village", blocker.Look.sharedMaterial.name, "숨긴 것이 돌아와야 한다");
-            Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.On, blocker.Look.shadowCastingMode, "숨긴 것이 돌아와야 한다");
+            Assert.AreEqual("Village", look.sharedMaterial.name, "숨긴 것이 돌아와야 한다");
+            Assert.AreEqual(UnityEngine.Rendering.ShadowCastingMode.On, look.shadowCastingMode, "숨긴 것이 돌아와야 한다");
         }
     }
 
@@ -913,14 +1000,14 @@ public class PlaythroughTest
 
     static string Line() => Find("Line").GetComponent<Text>().text;
 
-    static int ShotWidth
+    static int ShotWidth => Argument("-shotWidth", 1600);
+    static int ShotHeight => Argument("-shotHeight", 900);
+
+    static int Argument(string name, int otherwise)
     {
-        get
-        {
-            string[] args = Environment.GetCommandLineArgs();
-            int at = Array.IndexOf(args, "-shotWidth");
-            return at < 0 ? 1600 : int.Parse(args[at + 1]);
-        }
+        string[] args = Environment.GetCommandLineArgs();
+        int at = Array.IndexOf(args, name);
+        return at < 0 ? otherwise : int.Parse(args[at + 1]);
     }
 
     /// <summary>UI까지 담으려고 캔버스를 잠깐 카메라에 붙여 찍는다.</summary>
