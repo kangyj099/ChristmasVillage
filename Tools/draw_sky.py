@@ -11,7 +11,8 @@ from pathlib import Path
 import numpy as np
 
 OUT = Path(__file__).resolve().parent.parent / "Assets/Art/Sky/Sky.png"
-WIDTH, HEIGHT = 4096, 2048
+WIDTH, HEIGHT = 1024, 512  # 번진 색뿐이라 이만큼이면 된다.
+BLUR = 17.5, 5.5  # 구름을 가로와 세로로 번지게 하는 정도 (화소)
 LOWEST = HEIGHT * 100 // 180  # 이보다 아래는 땅에 가려 보이지 않아, 마지막 줄을 그대로 늘인다.
 STRIPS = 8  # 나누어 동시에 그리는 조각 수
 random = np.random.default_rng(25)
@@ -94,9 +95,20 @@ def draw(strip):
     return sky.astype(np.float32)
 
 
+def blur(picture):
+    """붓 자국을 지우고 색만 남긴다. 가로는 한 바퀴 돌아 이어진다."""
+    waves = np.fft.rfftfreq(WIDTH)
+    picture = np.fft.irfft(np.fft.rfft(picture, axis=1) * np.exp(-2 * (np.pi * BLUR[0] * waves) ** 2)[None, :, None], WIDTH, axis=1)
+    reach = int(BLUR[1] * 3)
+    weights = np.exp(-0.5 * (np.arange(-reach, reach + 1) / BLUR[1]) ** 2)
+    padded = np.pad(picture, ((reach, reach), (0, 0), (0, 0)), "edge")
+    return sum(w * padded[i:i + len(picture)] for i, w in enumerate(weights / weights.sum()))
+
+
 if __name__ == "__main__":
     with ProcessPoolExecutor(STRIPS) as workers:
         sky = np.concatenate(list(workers.map(draw, range(STRIPS))))
+    sky = blur(sky)
     # 색 띠가 보이지 않게 아주 작은 얼룩을 섞는다.
     pixels = np.clip(sky * 255 + random.random(sky.shape), 0, 255).astype(np.uint8)
     lines = [b"\0" + line.tobytes() for line in pixels]
