@@ -10,6 +10,7 @@ GameObject:
   m_Component:
   - component: {fileID: 7160036398544964588}
   - component: {fileID: 4387866641657169059}
+  - component: {fileID: 2269765219155860543}
   m_Layer: 0
   m_Name: HouseRed
   m_TagString: Untagged
@@ -55,6 +56,29 @@ MeshCollider:
   m_Convex: 1
   m_CookingOptions: 30
   m_Mesh: {fileID: -6112544708844824645, guid: 18222f17121cb0d4297070e68c142600, type: 3}
+--- !u!205 &2269765219155860543
+LODGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 67041573195627507}
+  serializedVersion: 2
+  m_LocalReferencePoint: {x: 0, y: 2.2331698, z: 0.12249994}
+  m_Size: 4.787513
+  m_FadeMode: 1
+  m_AnimateCrossFading: 1
+  m_LastLODIsBillboard: 0
+  m_LODs:
+  - screenRelativeHeight: 0.42778558
+    fadeTransitionWidth: 0
+    renderers:
+    - renderer: {fileID: 2157000317614620299}
+  - screenRelativeHeight: 0
+    fadeTransitionWidth: 0
+    renderers:
+    - renderer: {fileID: 991482109250175656}
+  m_Enabled: 1
 --- !u!1 &1051542273306067637
 GameObject:
   m_ObjectHideFlags: 0
@@ -85,6 +109,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 982937560530355684}
+  - {fileID: 2128337186424945095}
   m_Father: {fileID: 7160036398544964588}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1 &8617641252431029193
@@ -154,7 +179,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f3b07d7f9d22d8c4fa60680447e9cf75, type: 3}
   m_Name: 
   m_EditorClassIdentifier: ChristmasVillage::SightBlocker
-  look: {fileID: 2157000317614620299}
+  looks:
+  - {fileID: 2157000317614620299}
+  - {fileID: 991482109250175656}
 --- !u!1001 &733701899948155407
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -228,4 +255,75 @@ Transform:
 MeshRenderer:
   m_CorrespondingSourceObject: {fileID: -7511558181221131132, guid: 18222f17121cb0d4297070e68c142600, type: 3}
   m_PrefabInstance: {fileID: 733701899948155407}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &1874594862710496812
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 9202932620887101719}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -7511558181221131132, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 60f0e8041436cb6489f6fdb7a0385e36, type: 2}
+    - target: {fileID: 919132149155446097, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+      propertyPath: m_Name
+      value: HouseRed_Far
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+--- !u!23 &991482109250175656 stripped
+MeshRenderer:
+  m_CorrespondingSourceObject: {fileID: -7511558181221131132, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+  m_PrefabInstance: {fileID: 1874594862710496812}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &2128337186424945095 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 2e105c11a43aafe43a0ed4c4bd47679d, type: 3}
+  m_PrefabInstance: {fileID: 1874594862710496812}
   m_PrefabAsset: {fileID: 0}

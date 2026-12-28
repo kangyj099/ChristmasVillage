@@ -252,7 +252,7 @@ SkinnedMeshRenderer:
   m_Quality: 0
   m_UpdateWhenOffscreen: 0
   m_SkinnedMotionVectors: 1
-  m_Mesh: {fileID: 3750212897622524833, guid: 1d0efc1397cda484895dd08e1f0ef043, type: 3}
+  m_Mesh: {fileID: 8648558541318139727, guid: 8b7bb6f7a4272224f9757d8da22e7173, type: 2}
   m_Bones:
   - {fileID: 1587279463636688823}
   - {fileID: 4543169819654242889}
@@ -336,6 +336,10 @@ PrefabInstance:
       propertyPath: m_LocalEulerAnglesHint.z
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: -7730660286629334144, guid: 0cf0ce4962aea434fab5564f865365a3, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: 8b7bb6f7a4272224f9757d8da22e7173, type: 2}
     - target: {fileID: -7730660286629334144, guid: 0cf0ce4962aea434fab5564f865365a3, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 

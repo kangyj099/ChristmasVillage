@@ -14,6 +14,9 @@ using UnityEngine.UI;
 /// <summary>회색 상자 마을을 만든다. 데이터, 프리팹, 장면을 모두 새로 쓰므로, 유니티에서 손으로 고친 뒤에는 돌리지 않는다.</summary>
 public static class VillageBuilder
 {
+    const string BakePath = "Assets/Settings/ShadowBake.lighting";
+    const float ViewAngle = 50f; // 카메라가 위아래로 보는 각도
+    const float SimpleFrom = 12f; // 집과 나무가 이보다 멀면 단순한 모델로 바뀐다. (미터) [임시]
     const string DataDir = "Assets/Data/", PrefabDir = "Assets/Prefabs/", MaterialDir = "Assets/Art/Greybox/";
     const string ScenePath = "Assets/Scenes/Village.unity";
     const string InputPath = "Assets/InputSystem_Actions.inputactions";
@@ -27,6 +30,8 @@ public static class VillageBuilder
     static readonly string[] BulbColors = { "FF6B5E", "FFD36B", "7FD88F", "7CC4F2" }; // Tools/build_village.py의 전구 색과 같다.
     const string EffectDir = "Assets/Art/Effects/";
     const string CarolPath = "Assets/Audio/CarolHandbell.wav";
+    const string TapPath = "Assets/Audio/UiTap.wav", OpenPath = "Assets/Audio/UiOpen.wav"; // Tools/make_ui_sounds.py가 만든 소리
+    const float UiVolume = 0.5f;
     const string FootstepPath = "Assets/Footstep(Snow and Grass)/StepsLoop/grass/slowsteps/Slowsteps-2.wav"; // 에셋스토어에서 받은 자리 그대로 둔다.
     const string ShapeDir = "Assets/Art/Village/";
     const string SkyPath = "Assets/Art/Sky/Sky"; // Tools/draw_sky.py가 그린 그림
@@ -34,6 +39,8 @@ public static class VillageBuilder
     const string LightText = "FFF8EC";
     const int UiArtScale = 2; // 그림 파일이 화면 기준 길이의 몇 배로 그려졌는지
     const int PaperBorder = 50, ButtonBorder = 45, RowBorder = 26; // 늘이지 않는 모서리 (화면 기준 길이)
+    const int RibbonEnds = 70; // 리본은 양 끝만 그대로 두고 가운데를 옆으로만 늘인다.
+    const int WindowMargin = 30; // 창과 화면 가장자리 사이에 남기는 폭
     const int SeeThroughLayer = 2; // Ignore Raycast. 사람과 수레처럼 카메라가 비켜 가지 않아도 되는 것.
 
     /// <summary>가디건이 거니는 길 (x, z). 루돌프가 도는 원 바깥으로 마을을 한 바퀴 돈다. 집, 나무, 가로등, 선물에서 45cm 넘게 떨어지고 높은 눈 둔덕을 비켜 간다.</summary>
@@ -70,8 +77,6 @@ public static class VillageBuilder
 
         GameObject village = new("Village");
         Material snowGround = Paint("SnowGround", "DAD6E6", StorybookShader);
-        snowGround.SetVector("_ShadeEdges", new Vector2(0.4f, 0.55f)); // 해가 낮아도 평평한 눈밭은 그늘지지 않게 한다.
-        snowGround.SetFloat("_BrushStrength", 0.12f);
         snowGround.SetFloat("_RimStrength", 0f); // 납작한 땅은 멀리까지 모두 가장자리로 잡힌다.
         foreach (Transform floor in new[] { Shape(village.transform, "Ground", snowGround), Shape(village.transform, "PathTiles") })
         {
@@ -109,6 +114,14 @@ public static class VillageBuilder
             Place(Prefab(kind, root => MakeGift(root, kind)), village, x, z, turn);
         MakeSnowfall(village.transform);
 
+        foreach (MeshRenderer look in village.GetComponentsInChildren<MeshRenderer>())
+        {
+            GameObjectUtility.SetStaticEditorFlags(look.gameObject, StaticEditorFlags.ContributeGI);
+            look.receiveGI = ReceiveGI.Lightmaps;
+            if (look.name is not ("Ground" or "PathTiles")) look.scaleInLightmap = 2f; // 가까이서 보는 벽과 나무는 붓 자국을 더 또렷하게 굽는다.
+        }
+        MakeShadeProbes(village.transform);
+
         GameObject tree = Place(Prefab("Npc_Tree", MakeTreeNpc), null, 0f, 0f, 0f);
         Set(tree.GetComponent<Npc>(), ("dialogue", treeTalk));
         GameObject cardigan = Place(Prefab("Npc_Cardigan", MakeCardiganNpc), null, CardiganRoute[0].x, CardiganRoute[0].y, 200f);
@@ -123,7 +136,7 @@ public static class VillageBuilder
         Camera camera = new GameObject("Main Camera") { tag = "MainCamera" }.AddComponent<Camera>();
         camera.gameObject.AddComponent<AudioListener>();
         camera.clearFlags = CameraClearFlags.Skybox;
-        camera.fieldOfView = 50f;
+        camera.fieldOfView = ViewAngle;
         camera.farClipPlane = 80f;
         FollowCamera follow = camera.gameObject.AddComponent<FollowCamera>();
         Set(player.GetComponentInChildren<HeldMatch>(true), ("view", follow));
@@ -153,9 +166,10 @@ public static class VillageBuilder
         Set(player.GetComponent<Footsteps>(), ("opening", opening));
 
         EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene(), ScenePath);
+        BakeShadows();
         EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(ScenePath, true) };
         PlayerSettings.defaultInterfaceOrientation = UIOrientation.AutoRotation;
-        PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = false;
+        PlayerSettings.allowedAutorotateToPortrait = PlayerSettings.allowedAutorotateToPortraitUpsideDown = true;
         PlayerSettings.allowedAutorotateToLandscapeLeft = PlayerSettings.allowedAutorotateToLandscapeRight = true;
         AssetDatabase.SaveAssets();
         Debug.Log("[마을] 완성");
@@ -167,9 +181,9 @@ public static class VillageBuilder
     static void SetSky()
     {
         TextureImporter picture = (TextureImporter)AssetImporter.GetAtPath(SkyPath + ".png");
-        if (picture.maxTextureSize != 4096 || picture.mipmapEnabled)
+        if (picture.maxTextureSize != 1024 || picture.mipmapEnabled)
         {
-            (picture.maxTextureSize, picture.mipmapEnabled) = (4096, false);
+            (picture.maxTextureSize, picture.mipmapEnabled) = (1024, false);
             (picture.wrapModeU, picture.wrapModeV) = (TextureWrapMode.Repeat, TextureWrapMode.Clamp);
             picture.SaveAndReimport();
         }
@@ -178,25 +192,82 @@ public static class VillageBuilder
         sky.SetTexture("_MainTex", AssetDatabase.LoadAssetAtPath<Texture2D>(SkyPath + ".png"));
         RenderSettings.skybox = sky;
 
-        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-        RenderSettings.ambientLight = Hex("A9A6D2");
+        // 그늘에서도 위는 밝고 아래는 어둡게 번지게 한다.
+        RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+        (RenderSettings.ambientSkyColor, RenderSettings.ambientEquatorColor, RenderSettings.ambientGroundColor) = (Hex("C2BADB"), Hex("9E91AD"), Hex("666185"));
         (RenderSettings.fog, RenderSettings.fogMode, RenderSettings.fogColor) = (true, FogMode.Linear, Hex("9A8FC4"));
         (RenderSettings.fogStartDistance, RenderSettings.fogEndDistance) = (18f, 70f);
 
         Light sun = new GameObject("Sun").AddComponent<Light>();
         (sun.type, sun.shadows, sun.color, sun.intensity) = (LightType.Directional, LightShadows.Soft, Hex("FFCFC2"), 0.9f);
+        sun.shadowStrength = 0.82f;
+        // 움직이지 않는 것의 그림자는 구워 두고, 걷는 사람의 그림자만 그때그때 그린다. 구운 그림자는 멀리 드리울수록 번진다.
+        (sun.lightmapBakeType, sun.shadowAngle) = (LightmapBakeType.Mixed, 3f);
         sun.transform.rotation = Quaternion.Euler(24f, 238f, 0f); // 분홍 구름이 있는 앞쪽의 오른편에서 낮게 비춘다.
+    }
+
+    /// <summary>가까우면 자세한 모델, 멀면 이름이 _Far로 끝나는 단순한 모델을 보인다.</summary>
+    static Renderer[] NearAndFar(GameObject root, string shape)
+    {
+        Transform model = Model(root);
+        Renderer[] looks = { Shape(model, shape).GetComponent<Renderer>(), Shape(model, shape + "_Far").GetComponent<Renderer>() };
+        LODGroup group = root.AddComponent<LODGroup>();
+        (group.fadeMode, group.animateCrossFading) = (LODFadeMode.CrossFade, true); // 바뀌는 순간이 튀지 않게 두 모델을 잠시 겹쳐 섞는다.
+        group.SetLODs(new[] { new LOD(1f, new[] { looks[0] }), new LOD(0f, new[] { looks[1] }) });
+        group.RecalculateBounds();
+        // 유니티는 거리 대신 화면 높이에서 차지하는 비율로 바꿀 때를 정한다.
+        float share = group.size / (2f * SimpleFrom * Mathf.Tan(ViewAngle / 2f * Mathf.Deg2Rad));
+        group.SetLODs(new[] { new LOD(share, new[] { looks[0] }), new LOD(0f, new[] { looks[1] }) });
+        return looks;
+    }
+
+    /// <summary>걷는 사람이 제자리가 그늘인지 알 수 있게, 다닐 수 있는 곳에 라이트 프로브를 바둑판으로 놓는다.</summary>
+    static void MakeShadeProbes(Transform village)
+    {
+        const float Reach = 14f, Gap = 1f;
+        LightProbeGroup probes = new GameObject("ShadeProbes").AddComponent<LightProbeGroup>();
+        probes.transform.SetParent(village);
+        List<Vector3> places = new();
+        for (float x = -Reach; x <= Reach; x += Gap)
+            for (float z = -Reach; z <= Reach; z += Gap)
+                foreach (float height in new[] { 0.5f, 1.6f, 3.6f })
+                    if (!Physics.CheckSphere(new Vector3(x, height, z), 0.05f, ~0, QueryTriggerInteraction.Collide)) places.Add(new Vector3(x, height, z));
+        probes.probePositions = places.ToArray();
+    }
+
+    static void BakeShadows()
+    {
+        LightingSettings settings = AssetDatabase.LoadAssetAtPath<LightingSettings>(BakePath);
+        if (settings == null) AssetDatabase.CreateAsset(settings = new LightingSettings(), BakePath);
+        (settings.bakedGI, settings.realtimeGI, settings.mixedBakeMode) = (true, false, MixedLightingMode.Shadowmask);
+        (settings.lightmapper, settings.directionalityMode, settings.ao) = (LightingSettings.Lightmapper.ProgressiveCPU, LightmapsMode.NonDirectional, true);
+        (settings.aoMaxDistance, settings.aoExponentIndirect) = (1.8f, 2.2f); // 틈새 명암이 번지는 거리(m)와 진하기
+        (settings.lightmapResolution, settings.lightmapMaxSize) = (12f, 1024); // 1m에 놓는 칸 수와 그림 한 장의 크기
+        (settings.directSampleCount, settings.indirectSampleCount, settings.environmentSampleCount, settings.maxBounces) = (32, 32, 64, 1);
+        EditorUtility.SetDirty(settings);
+        Lightmapping.lightingSettings = settings;
+        if (!Lightmapping.Bake()) throw new System.Exception("그림자를 굽지 못했다");
+        PaintBaker.Fill();
+        // 셰이더는 구운 그림자만 읽는다. 함께 만들어지는 빛 색깔 그림은 쓰지 않으므로 가장 작게 줄인다.
+        foreach (LightmapData map in LightmapSettings.lightmaps)
+        {
+            TextureImporter color = (TextureImporter)AssetImporter.GetAtPath(AssetDatabase.GetAssetPath(map.lightmapColor));
+            color.maxTextureSize = 32;
+            color.SaveAndReimport();
+        }
+        EditorSceneManager.SaveScene(EditorSceneManager.GetActiveScene());
     }
 
     static void MakePine(GameObject root, string shape)
     {
-        BlocksSight(root, Shape(Model(root), shape));
+        BlocksSight(root, NearAndFar(root, shape));
         Capsule(root, 0.9f, 3.8f);
     }
 
     static void MakeTreeNpc(GameObject root)
     {
         HangLights(Wear(Body(root, "BodyTree", "WalkTree", TreeStride, TreeScale), "TreeCostume"));
+        PaintBaker.PaintPerson(root, "Tree");
         Capsule(root, 0.85f, 3.5f);
         root.AddComponent<Npc>();
     }
@@ -206,6 +277,7 @@ public static class VillageBuilder
         root.layer = SeeThroughLayer;
         Transform person = Body(root, "BodyCardigan", "Walk", WalkStride);
         Wear(person, "SnowmanCardigan");
+        PaintBaker.PaintPerson(root, "Cardigan");
         person.parent.gameObject.AddComponent<StandOnGround>();
         Capsule(root, 0.3f, 1.65f);
         Kinematic(root);
@@ -220,6 +292,7 @@ public static class VillageBuilder
         GameObject antlers = (GameObject)PrefabUtility.InstantiatePrefab(AssetDatabase.LoadAssetAtPath<GameObject>(CostumeDir + "RudolphSet.fbx"), Bone(body, "J_Bip_C_Head"));
         foreach (Renderer part in antlers.GetComponentsInChildren<Renderer>())
             part.sharedMaterial = CostumePaint("RudolphSet");
+        PaintBaker.PaintPerson(root, "Rudolph");
         Capsule(root, 0.3f, 1.65f);
         Kinematic(root);
         root.AddComponent<Npc>();
@@ -230,6 +303,7 @@ public static class VillageBuilder
     {
         root.layer = SeeThroughLayer;
         Transform person = Body(root, "BodyPlayer", "Walk", WalkStride);
+        PaintBaker.PaintPerson(root, "Player");
         person.parent.gameObject.AddComponent<StandOnGround>();
         CharacterController body = root.AddComponent<CharacterController>();
         (body.radius, body.height, body.center) = (0.3f, 1.65f, new Vector3(0, 0.85f, 0));
@@ -289,9 +363,6 @@ public static class VillageBuilder
         body.transform.localScale = Vector3.one * scale;
         Material paint = Paint("Body", "FFFFFF", StorybookShader);
         paint.SetTexture("_BaseMap", AssetDatabase.LoadAssetAtPath<Texture2D>(CharacterDir + "VillagerBody.png"));
-        // 얼굴에 걸리는 그늘 경계가 붓 자국으로 갈라지지 않게 매끈하고 부드럽게 한다.
-        paint.SetFloat("_BrushStrength", 0.02f);
-        paint.SetFloat("_ShadeSoftness", 0.14f);
         foreach (SkinnedMeshRenderer skin in body.GetComponentsInChildren<SkinnedMeshRenderer>())
         {
             skin.sharedMaterial = paint;
@@ -421,21 +492,21 @@ public static class VillageBuilder
     static void MakeHouse(GameObject root, string shape)
     {
         MeshCollider body = root.AddComponent<MeshCollider>();
-        Transform look = Shape(Model(root), shape);
-        body.sharedMesh = look.GetComponent<MeshFilter>().sharedMesh;
+        Renderer[] looks = NearAndFar(root, shape);
+        body.sharedMesh = looks[0].GetComponent<MeshFilter>().sharedMesh;
         body.convex = true;
-        BlocksSight(root, look);
+        BlocksSight(root, looks);
     }
 
     /// <summary>성냥 장면에서 트리를 가리면 숨길 수 있게 한다. 모양을 감싼 충돌체는 시선을 살필 때만 쓰고 사람은 지나간다.</summary>
-    static void BlocksSight(GameObject root, Transform look)
+    static void BlocksSight(GameObject root, Renderer[] looks)
     {
         GameObject hull = new("Sight") { layer = SeeThroughLayer };
-        hull.transform.SetParent(look, false);
+        hull.transform.SetParent(looks[0].transform, false);
         MeshCollider body = hull.AddComponent<MeshCollider>();
-        body.sharedMesh = look.GetComponent<MeshFilter>().sharedMesh;
+        body.sharedMesh = looks[0].GetComponent<MeshFilter>().sharedMesh;
         (body.convex, body.isTrigger) = (true, true);
-        Set(hull.AddComponent<SightBlocker>(), ("look", look.GetComponent<Renderer>()));
+        Set(hull.AddComponent<SightBlocker>(), ("looks", looks));
     }
 
     static void MakeLamp(GameObject root)
@@ -533,6 +604,7 @@ public static class VillageBuilder
 
         Image controlsArea = Area(canvas, "Controls");
         controlsArea.raycastTarget = false;
+        controlsArea.gameObject.AddComponent<SafeArea>();
         Transform controls = controlsArea.transform;
         Image stickBase = Picture(controls, "StickBase", "StickBase", Vector2.zero, new Vector2(270, 250), new Vector2(300, 300));
         Image stick = Picture(stickBase.transform, "Stick", "StickCandy", Vector2.one / 2, Vector2.zero, new Vector2(150, 150));
@@ -541,7 +613,7 @@ public static class VillageBuilder
         onScreen.controlPath = "<Gamepad>/leftStick";
         onScreen.movementRange = 90f;
 
-        Button talk = MakeButton(canvas, "TalkButton", "ButtonRed", "말 걸기", new Vector2(1, 0), new Vector2(-250, 200), new Vector2(350, 145));
+        Button talk = MakeButton(Safe(canvas, "TalkArea"), "TalkButton", "ButtonRed", "말 걸기", new Vector2(1, 0), new Vector2(-250, 200), new Vector2(350, 145));
         Picture(talk.transform, "Icon", "TalkIcon", new Vector2(0, 0.5f), new Vector2(85, 4), new Vector2(60, 60));
         talk.GetComponentInChildren<Text>().rectTransform.anchoredPosition += Vector2.right * 38f;
 
@@ -558,7 +630,8 @@ public static class VillageBuilder
         Set(canvasObject.AddComponent<ItemNotice>(), ("inventory", inventory), ("notice", notice.gameObject), ("icon", noticeIcon), ("message", noticeText), ("arrow", arrow.rectTransform), ("bagButton", bagButton.GetComponent<RectTransform>()));
 
         // 가방
-        Image bagPanel = Picture(canvas, "BagPanel", "Paper", Vector2.one / 2, Vector2.zero, new Vector2(1120, 440), PaperBorder);
+        Image bagPanel = Picture(Holder(canvas, "BagHolder", TextAnchor.MiddleCenter), "BagPanel", "Paper", Vector2.zero, Vector2.zero, Vector2.zero, PaperBorder);
+        AtMost(bagPanel, 1120, 440);
         bagPanel.raycastTarget = true;
         Snow(bagPanel.transform, left: true);
         Ribbon(bagPanel.transform, "Title", "가방", new Vector2(0.5f, 1), 0f);
@@ -568,11 +641,13 @@ public static class VillageBuilder
         rows.SetParent(bagPanel.transform, false);
         (rows.anchorMin, rows.anchorMax, rows.offsetMin, rows.offsetMax) = (Vector2.zero, Vector2.one, new Vector2(50, 50), new Vector2(-50, -160));
         VerticalLayoutGroup layout = rows.GetComponent<VerticalLayoutGroup>();
-        (layout.childControlHeight, layout.childForceExpandHeight, layout.spacing) = (false, false, 20);
-        Image row = Picture(rows, "RowTemplate", "Row", Vector2.zero, Vector2.zero, new Vector2(1020, 160), RowBorder);
+        (layout.childControlWidth, layout.childControlHeight, layout.childForceExpandHeight, layout.spacing) = (true, false, false, 20);
+        Image row = Picture(rows, "RowTemplate", "Row", Vector2.zero, Vector2.zero, new Vector2(0, 160), RowBorder);
         Image rowIcon = Picture(row.transform, "Icon", "MatchIcon", new Vector2(0, 0.5f), new Vector2(90, 0), new Vector2(120, 120));
-        Text rowName = Label(row.transform, "Name", "", 46, new Vector2(0, 0.5f), new Vector2(430, 26), new Vector2(520, 60), TextAnchor.MiddleLeft);
-        Text rowDescription = Label(row.transform, "Description", "", 34, new Vector2(0, 0.5f), new Vector2(430, -30), new Vector2(520, 50), TextAnchor.MiddleLeft);
+        Text rowName = Label(row.transform, "Name", "", 46, Vector2.zero, Vector2.zero, Vector2.zero, TextAnchor.MiddleLeft);
+        Stretch(rowName, 170, 76, 300, 24);
+        Text rowDescription = Label(row.transform, "Description", "", 34, Vector2.zero, Vector2.zero, Vector2.zero, TextAnchor.MiddleLeft);
+        Stretch(rowDescription, 170, 25, 300, 85);
         Button use = MakeButton(row.transform, "UseButton", "ButtonRed", "사용하기", new Vector2(1, 0.5f), new Vector2(-155, 0), new Vector2(260, 125));
         ItemRow itemRow = row.gameObject.AddComponent<ItemRow>();
         Set(itemRow, ("icon", rowIcon), ("nameText", rowName), ("descriptionText", rowDescription), ("useButton", use));
@@ -582,18 +657,26 @@ public static class VillageBuilder
         // 대화창
         GameObject talkPanel = Area(canvas, "DialoguePanel").gameObject;
         Button closeTalk = Area(talkPanel.transform, "CloseArea").gameObject.AddComponent<Button>();
-        Image bubble = Picture(talkPanel.transform, "Bubble", "Paper", new Vector2(0.5f, 0), new Vector2(0, 130), new Vector2(1320, 230), PaperBorder);
+        Transform talkArea = Safe(talkPanel.transform, "TalkSafeArea");
+        Image bubble = Picture(Holder(talkArea, "BubbleHolder", TextAnchor.LowerCenter, 15), "Bubble", "Paper", Vector2.zero, Vector2.zero, Vector2.zero, PaperBorder);
+        AtMost(bubble, 1320, 230);
         Snow(bubble.transform, left: false);
         Text speaker = Ribbon(bubble.transform, "Speaker", "", new Vector2(0, 1), 195f);
-        Text line = Label(bubble.transform, "Line", "", 52, Vector2.one / 2, new Vector2(0, -12), new Vector2(1190, 120), TextAnchor.MiddleLeft);
+        Text line = Label(bubble.transform, "Line", "", 52, Vector2.zero, Vector2.zero, Vector2.zero, TextAnchor.MiddleLeft);
+        Stretch(line, 65, 28, 65, 52);
+        // 선택 버튼 묶음은 대사 칸보다 넓게 잡아 오른쪽 끝에 붙인다. 좁은 화면에서는 대사 칸과 같은 폭이 된다.
+        Image choiceRow = Area(Holder(talkArea, "ChoiceHolder", TextAnchor.LowerCenter, 278), "ChoiceRow");
+        choiceRow.raycastTarget = false;
+        AtMost(choiceRow, 1640, 135);
         Button[] choices = new[] { "ButtonRed", "ButtonGreen" }.Select((art, i) =>
-            MakeButton(talkPanel.transform, "Choice" + (i + 1), art, "", new Vector2(0.5f, 0), new Vector2(310 + i * 345, 345), new Vector2(330, 135))).ToArray();
+            MakeButton(choiceRow.transform, "Choice" + (i + 1), art, "", new Vector2(1, 0.5f), new Vector2(-510 + i * 345, 0), new Vector2(330, 135))).ToArray();
         DialogueWindow dialogue = canvasObject.AddComponent<DialogueWindow>();
         Set(dialogue, ("panel", talkPanel), ("speakerText", speaker), ("lineText", line), ("closeButton", closeTalk), ("choiceButtons", choices));
 
         // 게임을 끝낼지 묻는 창. 투명한 칸이 화면을 덮어 창 밖을 눌러도 아무 일이 없다.
         GameObject quitPanel = Area(canvas, "QuitPanel").gameObject;
-        Image quitPaper = Picture(quitPanel.transform, "QuitPaper", "Paper", Vector2.one / 2, Vector2.zero, new Vector2(860, 420), PaperBorder);
+        Image quitPaper = Picture(Holder(quitPanel.transform, "QuitHolder", TextAnchor.MiddleCenter), "QuitPaper", "Paper", Vector2.zero, Vector2.zero, Vector2.zero, PaperBorder);
+        AtMost(quitPaper, 860, 420);
         Snow(quitPaper.transform, left: true);
         Label(quitPaper.transform, "Question", "게임을 끝낼까요?", 56, Vector2.one / 2, new Vector2(0, 80), new Vector2(760, 100), TextAnchor.MiddleCenter);
         Button yes = MakeButton(quitPaper.transform, "QuitYes", "ButtonRed", "응", Vector2.one / 2, new Vector2(-175, -75), new Vector2(320, 135));
@@ -609,6 +692,11 @@ public static class VillageBuilder
 
         BackKey back = canvasObject.AddComponent<BackKey>();
         Set(back, ("backAction", Action(actions, "UI/Cancel")), ("dialogue", dialogue), ("inventoryWindow", bag), ("quitWindow", quit), ("opening", opening));
+        UiSound sound = canvasObject.AddComponent<UiSound>();
+        AudioSource speakerOut = canvasObject.GetComponent<AudioSource>();
+        (speakerOut.playOnAwake, speakerOut.spatialBlend, speakerOut.volume) = (false, 0f, UiVolume);
+        Set(sound, ("tap", LoadSound(TapPath)), ("open", LoadSound(OpenPath)), ("windows", new[] { bagPanel.gameObject, talkPanel, quitPanel, notice.gameObject }));
+        foreach (Button button in canvasObject.GetComponentsInChildren<Button>(true)) Set(button.gameObject.AddComponent<ButtonSound>(), ("sound", sound));
         return (dialogue, bag, talk, controls.gameObject, quit, back, opening);
     }
 
@@ -622,23 +710,61 @@ public static class VillageBuilder
         return image;
     }
 
+    /// <summary>카메라 구멍과 홈 막대를 피한 칸. 화면 가장자리에 붙는 버튼과 창을 여기에 넣는다.</summary>
+    static Transform Safe(Transform parent, string name)
+    {
+        Image area = Area(parent, name);
+        area.raycastTarget = false;
+        area.gameObject.AddComponent<SafeArea>();
+        return area.transform;
+    }
+
+    /// <summary>창을 담아 자리를 잡아 주는 칸. 창은 AtMost로 정한 크기로 놓이고, 화면이 그보다 좁으면 여백만 남기고 줄어든다.</summary>
+    static Transform Holder(Transform parent, string name, TextAnchor place, int bottom = WindowMargin)
+    {
+        RectTransform rect = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
+        rect.SetParent(parent, false);
+        (rect.anchorMin, rect.anchorMax, rect.sizeDelta) = (Vector2.zero, Vector2.one, Vector2.zero);
+        HorizontalLayoutGroup layout = rect.GetComponent<HorizontalLayoutGroup>();
+        (layout.childAlignment, layout.padding) = (place, new RectOffset(WindowMargin, WindowMargin, WindowMargin, bottom));
+        (layout.childControlWidth, layout.childControlHeight, layout.childForceExpandWidth, layout.childForceExpandHeight) = (true, true, false, false);
+        return rect;
+    }
+
+    static void AtMost(Image window, float width, float height)
+    {
+        LayoutElement size = window.gameObject.AddComponent<LayoutElement>();
+        (size.preferredWidth, size.preferredHeight) = (width, height);
+    }
+
+    /// <summary>글자 칸을 부모의 네 변에서 정한 만큼 띄워, 부모와 함께 늘고 줄게 한다.</summary>
+    static void Stretch(Text text, float left, float bottom, float right, float top)
+    {
+        RectTransform rect = text.rectTransform;
+        (rect.anchorMin, rect.anchorMax, rect.offsetMin, rect.offsetMax) = (Vector2.zero, Vector2.one, new Vector2(left, bottom), new Vector2(-right, -top));
+    }
+
     /// <summary>UI 그림 한 장. border가 있으면 모서리는 그대로 두고 가운데만 늘인다.</summary>
-    static Image Picture(Transform parent, string name, string art, Vector2 anchor, Vector2 position, Vector2 size, int border = 0)
+    static Image Picture(Transform parent, string name, string art, Vector2 anchor, Vector2 position, Vector2 size, int border = 0) =>
+        Picture(parent, name, art, anchor, position, size, Vector4.one * border);
+
+    /// <summary>border는 왼쪽, 아래, 오른쪽, 위에서 늘이지 않을 길이.</summary>
+    static Image Picture(Transform parent, string name, string art, Vector2 anchor, Vector2 position, Vector2 size, Vector4 border)
     {
         Image image = new GameObject(name, typeof(Image)).GetComponent<Image>();
         RectTransform rect = image.rectTransform;
         rect.SetParent(parent, false);
         (rect.anchorMin, rect.anchorMax, rect.anchoredPosition, rect.sizeDelta) = (anchor, anchor, position, size);
-        (image.sprite, image.type, image.raycastTarget) = (LoadSprite(art, border), border > 0 ? Image.Type.Sliced : Image.Type.Simple, false);
+        (image.sprite, image.type, image.raycastTarget) = (LoadSprite(art, border), border != Vector4.zero ? Image.Type.Sliced : Image.Type.Simple, false);
         return image;
     }
 
     /// <summary>border는 화면 기준 길이.</summary>
-    static Sprite LoadSprite(string art, int border = 0)
+    static Sprite LoadSprite(string art, Vector4 border = default)
     {
         string path = UiArtDir + art + ".png";
         TextureImporter importer = (TextureImporter)AssetImporter.GetAtPath(path);
-        Vector4 edges = Vector4.one * (border * UiArtScale);
+        Vector4 edges = border * UiArtScale;
         if (importer.textureType != TextureImporterType.Sprite || importer.spriteBorder != edges || importer.spritePixelsPerUnit != 100 * UiArtScale)
         {
             TextureImporterSettings settings = new();
@@ -670,7 +796,7 @@ public static class VillageBuilder
     /// <summary>창 위쪽에 걸친 리본과 그 위의 글자.</summary>
     static Text Ribbon(Transform window, string name, string words, Vector2 anchor, float x)
     {
-        Image ribbon = Picture(window, name + "Ribbon", "Ribbon", anchor, new Vector2(x, -4), new Vector2(300, 90));
+        Image ribbon = Picture(window, name + "Ribbon", "Ribbon", anchor, new Vector2(x, -4), new Vector2(300, 90), new Vector4(RibbonEnds, 0, RibbonEnds, 0));
         Text text = Label(ribbon.transform, name, words, 42, Vector2.one / 2, new Vector2(0, 5), new Vector2(220, 60), TextAnchor.MiddleCenter);
         text.color = Hex(LightText);
         return text;
@@ -732,8 +858,10 @@ public static class VillageBuilder
     {
         string path = ShapeDir + name + ".fbx";
         ModelImporter importer = (ModelImporter)AssetImporter.GetAtPath(path);
-        if (importer.materialImportMode != ModelImporterMaterialImportMode.None)
+        bool unwrap = name is not ("Ground" or "PathTiles"); // 이 둘은 구운 그림자를 입힐 자리를 모델이 이미 갖고 있다.
+        if (importer.materialImportMode != ModelImporterMaterialImportMode.None || importer.generateSecondaryUV != unwrap)
         {
+            importer.generateSecondaryUV = unwrap;
             (importer.materialImportMode, importer.animationType) = (ModelImporterMaterialImportMode.None, ModelImporterAnimationType.None);
             importer.SaveAndReimport();
         }

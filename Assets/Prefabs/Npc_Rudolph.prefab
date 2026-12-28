@@ -209,6 +209,10 @@ PrefabInstance:
       value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 215857021534033899, guid: 0cf0ce4962aea434fab5564f865365a3, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: -5862159665537695764, guid: 6bd5c125beecb564fb42dfb96630e044, type: 2}
+    - target: {fileID: 215857021534033899, guid: 0cf0ce4962aea434fab5564f865365a3, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 
       objectReference: {fileID: 2100000, guid: 26007f2b976f82a4c849af31387dc0ba, type: 2}
@@ -337,6 +341,14 @@ PrefabInstance:
       propertyPath: m_Name
       value: RudolphSet
       objectReference: {fileID: 0}
+    - target: {fileID: 1148686235965998161, guid: b81c06cd54eb3eb46a68638864251991, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: 6bd5c125beecb564fb42dfb96630e044, type: 2}
+    - target: {fileID: 6726378709083210234, guid: b81c06cd54eb3eb46a68638864251991, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 7234310651461192039, guid: 6bd5c125beecb564fb42dfb96630e044, type: 2}
     m_RemovedComponents: []
     m_RemovedGameObjects: []
     m_AddedGameObjects: []

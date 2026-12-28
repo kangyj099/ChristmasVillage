@@ -56,8 +56,8 @@ MonoBehaviour:
   raiseTime: 0.4
   fire: {fileID: 80765972725566098}
   view: {fileID: 0}
-  viewPlace: {x: 0.87, y: -0.52}
-  viewDepth: 0.36
+  fromCorner: {x: 0.045, y: 0.077}
+  viewDepth: 0.46
   flicker: {x: 0.09, y: 11}
 --- !u!108 &838306151132282710
 Light:
@@ -643,6 +643,10 @@ PrefabInstance:
       propertyPath: m_IsActive
       value: 0
       objectReference: {fileID: 0}
+    - target: {fileID: 6296327684911789583, guid: 0cf0ce4962aea434fab5564f865365a3, type: 3}
+      propertyPath: m_Mesh
+      value: 
+      objectReference: {fileID: 4300000, guid: ffabe70e14836684d8cf0e41918e1481, type: 2}
     - target: {fileID: 6296327684911789583, guid: 0cf0ce4962aea434fab5564f865365a3, type: 3}
       propertyPath: 'm_Materials.Array.data[0]'
       value: 

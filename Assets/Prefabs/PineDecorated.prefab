@@ -67,7 +67,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: f3b07d7f9d22d8c4fa60680447e9cf75, type: 3}
   m_Name: 
   m_EditorClassIdentifier: ChristmasVillage::SightBlocker
-  look: {fileID: 335411795649646114}
+  looks:
+  - {fileID: 335411795649646114}
+  - {fileID: 4166194616530123719}
 --- !u!1 &6367146566091023073
 GameObject:
   m_ObjectHideFlags: 0
@@ -77,6 +79,7 @@ GameObject:
   serializedVersion: 6
   m_Component:
   - component: {fileID: 2552983805017744869}
+  - component: {fileID: 7542540881341980232}
   - component: {fileID: 3655012185316506027}
   m_Layer: 0
   m_Name: PineDecorated
@@ -101,6 +104,29 @@ Transform:
   - {fileID: 5723947106190175543}
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!205 &7542540881341980232
+LODGroup:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6367146566091023073}
+  serializedVersion: 2
+  m_LocalReferencePoint: {x: 0, y: 1.92, z: 0}
+  m_Size: 3.84
+  m_FadeMode: 1
+  m_AnimateCrossFading: 1
+  m_LastLODIsBillboard: 0
+  m_LODs:
+  - screenRelativeHeight: 0.34312108
+    fadeTransitionWidth: 0
+    renderers:
+    - renderer: {fileID: 335411795649646114}
+  - screenRelativeHeight: 0
+    fadeTransitionWidth: 0
+    renderers:
+    - renderer: {fileID: 4166194616530123719}
+  m_Enabled: 1
 --- !u!136 &3655012185316506027
 CapsuleCollider:
   m_ObjectHideFlags: 0
@@ -154,6 +180,7 @@ Transform:
   m_ConstrainProportionsScale: 0
   m_Children:
   - {fileID: 1507777461771023693}
+  - {fileID: 2997821968754131112}
   m_Father: {fileID: 2552983805017744869}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
 --- !u!1001 &1397816698371756710
@@ -229,4 +256,75 @@ MeshRenderer:
 Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: dcc2471b78c035c4d84d49f13c5af925, type: 3}
   m_PrefabInstance: {fileID: 1397816698371756710}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1001 &3319397360379799363
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    serializedVersion: 3
+    m_TransformParent: {fileID: 5723947106190175543}
+    m_Modifications:
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalPosition.x
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalRotation.y
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalRotation.z
+      value: -0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: -7511558181221131132, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: 'm_Materials.Array.data[0]'
+      value: 
+      objectReference: {fileID: 2100000, guid: 60f0e8041436cb6489f6fdb7a0385e36, type: 2}
+    - target: {fileID: 919132149155446097, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+      propertyPath: m_Name
+      value: PineDecorated_Far
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+    m_RemovedGameObjects: []
+    m_AddedGameObjects: []
+    m_AddedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+--- !u!4 &2997821968754131112 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+  m_PrefabInstance: {fileID: 3319397360379799363}
+  m_PrefabAsset: {fileID: 0}
+--- !u!23 &4166194616530123719 stripped
+MeshRenderer:
+  m_CorrespondingSourceObject: {fileID: -7511558181221131132, guid: 4517af11db5b40e438e8e05ca48b45bd, type: 3}
+  m_PrefabInstance: {fileID: 3319397360379799363}
   m_PrefabAsset: {fileID: 0}

@@ -41,10 +41,6 @@ Material:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
         m_Offset: {x: 0, y: 0}
-    - _BrushMap:
-        m_Texture: {fileID: 2800000, guid: 443e704ae6eb0cf4bb066a519aedda12, type: 3}
-        m_Scale: {x: 1, y: 1}
-        m_Offset: {x: 0, y: 0}
     - unity_Lightmaps:
         m_Texture: {fileID: 0}
         m_Scale: {x: 1, y: 1}
@@ -59,17 +55,14 @@ Material:
         m_Offset: {x: 0, y: 0}
     m_Ints: []
     m_Floats:
-    - _BrushStrength: 0.22
-    - _BrushTiling: 3
     - _QueueControl: 0
     - _QueueOffset: 0
     - _RimStrength: 0.25
-    - _ShadeSoftness: 0.07
-    - _XRMotionVectorsPass: 1
+    - _ShadeSoftness: 0.42
     m_Colors:
     - _BaseColor: {r: 0.47843137, g: 0.32156864, b: 0.21960784, a: 1}
     - _RimColor: {r: 1, g: 0.86, b: 0.78, a: 1}
-    - _ShadeEdges: {r: 0.42, g: 0.68, b: 0, a: 0}
-    - _ShadowColor: {r: 0.78, g: 0.71, b: 0.96999997, a: 1}
+    - _ShadeEdges: {r: 0.45, g: 0.72, b: 0, a: 0}
+    - _ShadowColor: {r: 0.7, g: 0.68, b: 0.8399999, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
