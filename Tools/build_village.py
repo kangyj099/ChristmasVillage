@@ -19,10 +19,10 @@ SMOOTH_ANGLE = math.radians(38)
 # 유니티 좌표를 블렌더 좌표로 바꾼다.
 TO_BLENDER = Matrix(((-1, 0, 0, 0), (0, 0, -1, 0), (0, 1, 0, 0), (0, 0, 0, 1)))
 
-SNOW, SNOW_BLUE = "F4F3FB", "DDE3F6"
+SNOW = "F4F3FB"
 WOOD, DARK_WOOD, BARK = "9C6A48", "5E4038", "7A5440"
-IRON, STONE, BRICK = "3A3D55", "8E8AA3", "A8604F"
-LEAF, LEAF_DARK = "3F7D5B", "2F6550"
+IRON, BRICK = "3A3D55", "A8604F"
+LEAF, LEAF_DARK, LEDGE = "4F8A68", "447B5E", "C9C3DA"
 RED, GREEN, GOLD, CREAM = "C8423F", "3E8159", "EDBB55", "F6E7CB"
 WINDOW = "FFCF73"
 
@@ -59,9 +59,10 @@ class Model:
         self.paint_of = self.mesh.faces.layers.int.new("paint")
         self.random = random.Random(name)
         self.smooth_angle = SMOOTH_ANGLE  # 이보다 많이 꺾인 모서리는 각지게 그린다.
+        self.flat = False  # 땅처럼 넓은 것. 구운 그림자를 위에서 내려다본 그대로 입힌다. 나머지는 유니티가 알아서 편다.
         self.tint = None  # 꼭짓점 자리 (x, y, z)를 받아 색에 곱할 값을 주는 함수
 
-    def add(self, part, color, move=(0, 0, 0), turn=(0, 0, 0), glow=False, vary=0.05):
+    def add(self, part, color, move=(0, 0, 0), turn=(0, 0, 0), glow=False, vary=0):
         """부품을 붙인다. turn은 도, vary는 면마다 밝기가 달라지는 정도."""
         rotation = Euler([math.radians(a) for a in turn], "XYZ").to_matrix().to_4x4()
         part.transform(Matrix.Translation(move) @ rotation)
@@ -92,6 +93,12 @@ class Model:
                 if self.tint:
                     color = [c * t for c, t in zip(color, (*self.tint(-at.x, at.z, -at.y), 1))]
                 colors.data[corner].color = color
+        if self.flat:
+            low, high = [[pick(v.co[i] for v in mesh.vertices) for i in (0, 1)] for pick in (min, max)]
+            spread = mesh.uv_layers.new(name="Bake")
+            for loop in mesh.loops:
+                at = mesh.vertices[loop.vertex_index].co
+                spread.data[loop.index].uv = [(at[i] - low[i]) / (high[i] - low[i]) for i in (0, 1)]
         mesh.attributes.remove(mesh.attributes["paint"])
         mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
         mesh.set_sharp_from_angle(angle=self.smooth_angle)
@@ -110,7 +117,9 @@ class Model:
 
 # ---- 부품 ----
 
-def box(x, y, z, bevel=0.02, segments=1):
+def box(x, y, z, bevel=0.044, segments=2):
+    """모서리를 bevel만큼 둥글린 상자. 얇은 상자는 두께에 맞춰 덜 깎는다."""
+    bevel = min(bevel, min(x, y, z) * 0.45)
     part = bmesh.new()
     bmesh.ops.create_cube(part, size=1)
     bmesh.ops.scale(part, vec=(x, y, z), verts=part.verts)
@@ -143,16 +152,11 @@ def rings(loops, close_start=True, close_end=True):
     return part
 
 
-def turned(profile, sides=12, wave=lambda i, step: (1, 0)):
-    """(반지름, 높이) 점들을 세로축 둘레로 돌린다. wave는 자리마다 (반지름 배율, 높이 차이)를 준다."""
+def turned(profile, sides=12):
+    """(반지름, 높이) 점들을 세로축 둘레로 돌린다."""
     loops = []
-    for step, (radius, height) in enumerate(profile):
-        loop = []
-        for i in range(sides):
-            angle = 2 * math.pi * i / sides
-            grow, lift = wave(i, step)
-            loop.append((math.cos(angle) * radius * grow, height + lift, math.sin(angle) * radius * grow))
-        loops.append(loop)
+    for radius, height in profile:
+        loops.append([(math.cos(a) * radius, height, math.sin(a) * radius) for a in (2 * math.pi * i / sides for i in range(sides))])
     return rings(loops)
 
 
@@ -179,24 +183,6 @@ def prism(outline, depth):
     return rings([[(x, y, z) for x, y in outline] for z in (-depth / 2, depth / 2)])
 
 
-def slab(top, bottom):
-    """가로세로 점 배열 두 장 사이를 채운다."""
-    part = bmesh.new()
-    top = [[part.verts.new(p) for p in line] for line in top]
-    bottom = [[part.verts.new(p) for p in line] for line in bottom]
-    rows, columns = len(top), len(top[0])
-    for grid in (top, bottom):
-        for r in range(rows - 1):
-            for c in range(columns - 1):
-                part.faces.new((grid[r][c], grid[r][c + 1], grid[r + 1][c + 1], grid[r + 1][c]))
-    border = [(0, c) for c in range(columns)] + [(r, columns - 1) for r in range(1, rows)] \
-        + [(rows - 1, c) for c in range(columns - 2, -1, -1)] + [(r, 0) for r in range(rows - 2, 0, -1)]
-    for (r0, c0), (r1, c1) in zip(border, border[1:] + border[:1]):
-        part.faces.new((top[r0][c0], top[r1][c1], bottom[r1][c1], bottom[r0][c0]))
-    bmesh.ops.recalc_face_normals(part, faces=part.faces)
-    return part
-
-
 def bow(model, at, size, color=RED, turn=(0, 0, 0)):
     """두 고리와 매듭, 늘어진 끈."""
     base = Matrix.Translation(at) @ Euler([math.radians(a) for a in turn]).to_matrix().to_4x4()
@@ -215,7 +201,7 @@ def bow(model, at, size, color=RED, turn=(0, 0, 0)):
 
 def wreath(model, at, radius):
     circle = [(math.cos(a) * radius + at[0], math.sin(a) * radius + at[1], at[2]) for a in (2 * math.pi * k / 14 for k in range(14))]
-    model.add(tube(circle, radius * 0.32, 6, True), LEAF, vary=0.2)
+    model.add(tube(circle, radius * 0.32, 6, True), LEAF, vary=0.03)
     for k in range(0, 14, 2):
         x, y, z = circle[k]
         model.add(ball(radius * 0.11, 1), RED if k % 4 else GOLD, (x, y, z + radius * 0.3))
@@ -224,129 +210,149 @@ def wreath(model, at, radius):
 
 # ---- 모델 ----
 
-def house(name, width, depth, wall, pitch, wall_color, door_color, trim):
-    m = Model(name)
+def house(name, width, depth, wall, pitch, wall_color, door_color, trim, far=False):
+    """far는 멀리서 보는 모델. 윤곽과 색은 그대로 두고 둥글린 모서리와 작은 장식을 뺀다."""
+    m = Model(name + "_Far" if far else name)
+    block = (lambda x, y, z, bevel, segments: box(x, y, z, 0)) if far else box
+    bulb, round_sides = (1, 10) if far else (2, 20)
+    m.smooth_angle = math.radians(50)
     slope = math.tan(math.radians(pitch))
     half, front = width / 2, depth / 2
     peak = wall + half * slope
-    m.add(prism([(-half, 0), (half, 0), (half, wall), (0, peak), (-half, wall)], depth), wall_color)
-    m.add(box(width + 0.16, 0.32, depth + 0.16, 0.05), STONE, (0, 0.16, 0))
-    for x in (-half, half):
-        for z in (-front, front):
-            m.add(box(0.17, wall, 0.17, 0.02), trim, (x, wall / 2, z))
-    for z in (-front, front):
-        m.add(box(width, 0.15, 0.1, 0.02), trim, (0, wall, z))
-        m.add(box(0.13, peak - wall - 0.1, 0.09, 0.02), trim, (0, (peak + wall) / 2 - 0.05, z))
+    body = prism([(-half, 0), (half, 0), (half, wall), (0, peak), (-half, wall)], depth)
+    bmesh.ops.bevel(body, geom=body.edges[:], offset=0.13, segments=1 if far else 3, affect="EDGES", profile=0.5)
+    m.add(body, wall_color)
 
-    # 지붕과 그 위에 두껍게 쌓인 눈
-    over, end = 0.38, front + 0.3
-    run = half + over
+    # 도톰한 눈 지붕. 밑에 나무 처마가 얇게 보인다.
+    over, end = 0.4, front + 0.32
+    lean = math.radians(pitch)
+    length = (half + over) / math.cos(lean)
     for side in (-1, 1):
-        at = lambda u, lift: (side * u * run, peak - u * run * slope + lift)
-        roof_top = [[(*at(u, 0.14), z) for z in (-end, end)] for u in (0, 1)]
-        roof_bottom = [[(*at(u, 0.02), z) for z in (-end, end)] for u in (0, 1)]
-        m.add(slab(roof_top, roof_bottom), DARK_WOOD)
-        top, bottom = [], []
-        for i in range(7):
-            u = i / 6
-            high, low = [], []
-            for k in range(13):
-                v = k / 12
-                z = (v * 2 - 1) * (end + 0.05)
-                bump = noise.noise((side * u * 3 + width * 7, v * 5, pitch))
-                hang = 0.09 * (0.5 + 0.5 * math.sin(v * 21 + side)) if i == 6 else 0
-                puff = 0.17 + 0.07 * bump + (0.05 if 0 < i < 6 else 0) - (0.07 if k in (0, 12) else 0)
-                x, y = at(u + hang, 0.14 + puff)
-                high.append((x, y, z))
-                x, y = at(u + hang, 0.12)
-                low.append((x, y, z))
-            top.append(high)
-            bottom.append(low)
-        m.add(slab(top, bottom), SNOW, vary=0.015)
-        for k in range(7):
-            length = m.random.uniform(0.12, 0.34)
-            x, y = at(1.03, 0.1)
-            m.add(turned([(0.004, -length), (0.035, 0)], 5), SNOW_BLUE, (x, y, (k / 6 * 2 - 1) * (end - 0.15) + m.random.uniform(-0.1, 0.1)))
-        # 처마 끝을 따라 건 전구. 앞쪽 삼각 지붕 테두리에도 이어진다.
-        for k in range(8):
-            u = (k + 0.5) / 8
-            x, y = at(u, -0.06)
-            m.add(ball(0.055, 1), BULBS[k % 4], (x, y, end + 0.03), glow=True)
+        middle = (length - 0.05) / 2 - 0.02
+        x, y = middle * math.cos(lean) + 0.05 * math.sin(lean), peak - middle * math.sin(lean) + 0.05 * math.cos(lean)
+        m.add(box(length + 0.07, 0.1, (end - 0.05) * 2, 0.045, 1), DARK_WOOD, (side * x, y, 0), (0, 0, -side * pitch))
+        for k in range(6):
+            u = (k + 0.6) / 6
+            m.add(ball(0.07, bulb), BULBS[k % 4], (side * u * (half + over), peak - u * (half + over) * slope - 0.04, end + 0.02), glow=True)
 
-    # 문
-    m.add(box(1.04, 1.9, 0.12, 0.03), trim, (0, 0.95, front + 0.04))
-    m.add(box(0.82, 1.72, 0.12, 0.03), door_color, (0, 0.92, front + 0.08))
-    for x in (-0.2, 0.2):
-        m.add(box(0.03, 1.6, 0.02, 0), DARK_WOOD, (x, 0.92, front + 0.145))
-    m.add(ball(0.055, 1), GOLD, (0.3, 0.86, front + 0.18))
-    wreath(m, (0, 1.35, front + 0.19), 0.2)
-    m.add(box(1.3, 0.14, 0.5, 0.04), STONE, (0, 0.07, front + 0.3))
-    m.add(box(1.5, 0.12, 0.42, 0.05, 2), SNOW, (0, 2.02, front + 0.2))
-    m.add(box(1.36, 0.08, 0.36, 0.02), DARK_WOOD, (0, 1.94, front + 0.18))
+    # 눈은 ㅅ자 한 덩어리다. 두 판을 겹치면 겹친 자리에 그늘진 줄이 생긴다.
+    down, out = (math.cos(lean), -math.sin(lean)), (math.sin(lean), math.cos(lean))
+    corner = lambda along, lift: (down[0] * along + out[0] * lift, peak + down[1] * along + out[1] * lift)
+    low, high, tip = 0.07, 0.37, length + 0.07
+    right = [corner(tip, high), corner(tip, low)]
+    snow = prism([(0, peak + low / math.cos(lean)), *reversed(right), (0, peak + high / math.cos(lean)), *((-x, y) for x, y in right)], (end + 0.03) * 2)
+    inner = [edge for edge in snow.edges if all(abs(v.co.x) < 1e-6 and v.co.y < peak + (low + high) / 2 / math.cos(lean) for v in edge.verts)]
+    bmesh.ops.bevel(snow, geom=[edge for edge in snow.edges if edge not in inner], offset=0.135, segments=1 if far else 4, affect="EDGES", profile=0.5)
+    m.add(snow, SNOW)
 
-    def window(x, y, z, turn, w=0.62, h=0.74):
+    m.add(block(1.08, 1.94, 0.16, 0.07, 3), trim, (0, 0.95, front + 0.04))
+    m.add(block(0.84, 1.74, 0.16, 0.07, 3), door_color, (0, 0.92, front + 0.09))
+    m.add(ball(0.06, bulb), GOLD, (0.28, 0.86, front + 0.2))
+    if far:
+        m.add(tube([(math.cos(a) * 0.21, 1.35 + math.sin(a) * 0.21, front + 0.23) for a in (math.pi * k / 4 for k in range(8))], 0.067, 4, True), LEAF)
+    else:
+        wreath(m, (0, 1.35, front + 0.23), 0.21)
+    m.add(block(1.4, 0.18, 0.55, 0.08, 3), SNOW, (0, 0.07, front + 0.32))
+
+    def window(x, y, z, turn, w, h):
         spin = Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(turn), 4, "Y")
-        def put(part, color, glow=False):
+        def put(part, color, move, glow=False):
+            bmesh.ops.translate(part, vec=move, verts=part.verts)
             part.transform(spin)
             m.add(part, color, glow=glow)
-        def at(part, dx, dy, dz):
-            bmesh.ops.translate(part, vec=(dx, dy, dz), verts=part.verts)
-            return part
-        put(box(w + 0.18, h + 0.18, 0.1, 0.02), CREAM)
-        put(at(box(w, h, 0.04, 0), 0, 0, 0.045), WINDOW, True)
-        put(at(box(0.05, h, 0.05, 0), 0, 0, 0.06), CREAM)
-        put(at(box(w, 0.05, 0.05, 0), 0, 0.04, 0.06), CREAM)
-        put(at(box(w + 0.3, 0.09, 0.2, 0.03), 0, -h / 2 - 0.1, 0.08), trim)
-        put(at(box(w + 0.26, 0.1, 0.18, 0.04, 2), 0, -h / 2 - 0.02, 0.09), SNOW)
+        put(block(w + 0.2, h + 0.2, 0.12, 0.05, 3), trim, (0, 0, 0))
+        for dx in (-1, 1):  # 모서리가 둥근 창유리 네 장
+            for dy in (-1, 1):
+                put(block(w / 2 - 0.04, h / 2 - 0.04, 0.07, 0.03, 2), WINDOW, (dx * w / 4, dy * h / 4, 0.055), True)
+        put(block(w + 0.34, 0.13, 0.24, 0.06, 3), SNOW, (0, -h / 2 - 0.1, 0.1))
 
     offset = (half + 0.52) / 2 + 0.03
     for x in (-offset, offset):
-        window(x, 1.32, front + 0.03, 0, min(0.62, half - 0.8))
-        window(math.copysign(half + 0.03, x), 1.32, 0, math.copysign(90, x), 0.8)
-    m.add(turned([(0.3, -0.06), (0.3, 0.05)], 14), CREAM, (0, wall + 0.42 * (peak - wall), front + 0.05), (90, 0, 0))
-    m.add(turned([(0.22, -0.02), (0.22, 0.03)], 14), WINDOW, (0, wall + 0.42 * (peak - wall), front + 0.1), (90, 0, 0), glow=True)
+        window(x, 1.32, front + 0.03, 0, min(0.62, half - 0.8), 0.74)
+        window(math.copysign(half + 0.03, x), 1.32, 0, math.copysign(90, x), 0.8, 0.8)
+    m.add(turned([(0.3, -0.06), (0.3, 0.02), (0.26, 0.06)], round_sides), trim, (0, wall + 0.42 * (peak - wall), front + 0.05), (90, 0, 0))
+    m.add(turned([(0.22, -0.02), (0.22, 0.06), (0.19, 0.08)], round_sides), WINDOW, (0, wall + 0.42 * (peak - wall), front + 0.07), (90, 0, 0), glow=True)
 
-    # 굴뚝
     x = half * 0.52
     height = peak - x * slope
-    m.add(box(0.5, 1.3, 0.5, 0.03), BRICK, (x, height + 0.4, -front * 0.35))
-    m.add(box(0.62, 0.14, 0.62, 0.03), STONE, (x, height + 1.05, -front * 0.35))
-    m.add(box(0.64, 0.2, 0.64, 0.09, 2), SNOW, (x, height + 1.2, -front * 0.35))
+    m.add(block(0.52, 1.5, 0.52, 0.08, 3), BRICK, (x, height + 0.5, -front * 0.35))
+    m.add(block(0.68, 0.26, 0.68, 0.12, 4), SNOW, (x, height + 1.3, -front * 0.35))
+    m.tint = shade_near_ground(1.6, (0.74, 0.74, 0.86))
     m.save()
 
 
-def pine_tiers(m, sides, tiers, base=0.75, top=3.25, wide=1.08, with_snow=True, move=(0, 0, 0), scale=1.0):
-    step = (top - base) / tiers
-    for i in range(tiers):
-        radius = wide * (1 - i / tiers * 0.78) * scale
-        low, high = (base + i * step * 0.94) * scale, (base + (i + 1.55) * step * 0.94) * scale
-        rise = high - low
-        droop = 0.07 * radius
-        tips = lambda k, s: ((1.07, -droop) if k % 2 else (0.93, droop * 0.4)) if s == 3 else (1, 0)
-        profile = [(0.02, high), (radius * 0.34, low + rise * 0.62), (radius * 0.7, low + rise * 0.26), (radius, low), (radius * 0.35, low + rise * 0.16)]
-        m.add(turned(profile, sides, tips), LEAF if i % 2 else LEAF_DARK, move, vary=0.07)
-        if with_snow:
-            edge = lambda k, s: ((1.12, -0.09 * rise) if k % 3 == 0 else (0.94, 0.05 * rise)) if s in (2, 3) else (1, 0)
-            cap = [(0.03, high + 0.05 * scale), (radius * 0.37, low + rise * 0.66), (radius * 0.63, low + rise * 0.4), (radius * 0.55, low + rise * 0.36)]
-            m.add(turned(cap, sides, edge), SNOW, move, vary=0.015)
+def tier(m, radius, low, high, top_radius, sides, color):
+    """끝이 둥글게 말린 원뿔 한 층."""
+    rise, lip = high - low, min(0.1, radius * 0.12)
+    curve = [(top_radius, high)]
+    curve += [(top_radius + (radius - top_radius) * t ** 0.93, high - (rise - lip) * t) for t in (0.33, 0.66, 0.93)]
+    curve += [(radius, low + lip * 0.75), (radius * 0.99, low + lip * 0.25), (radius * 0.93, low), (radius * 0.5, low + 0.02)]
+    m.add(turned(curve, sides), color)
+
+
+PINE_TIERS, PINE_BASE, PINE_STEP = 3, 0.62, 0.8  # 나무의 층수, 맨 아래층의 높이, 층 사이의 높이 (미터)
+
+
+def tier_radius(i):
+    return 1.12 * (1 - i / PINE_TIERS * 0.62)
+
+
+def shade_near_ground(high, dark):
+    """땅에 가까울수록 조금 어둡게 한다."""
+    return lambda x, y, z: [d + (1 - d) * smooth(0, high, y) for d in dark]
+
+
+def decorate(m, bulb):
+    star = [(math.cos(a) * r, math.sin(a) * r) for a, r in ((math.pi / 2 + math.pi * k / 5, 0.22 if k % 2 == 0 else 0.12) for k in range(10))]
+    m.add(prism(star, 0.1), GOLD, (0, 3.62, 0), glow=True)
+    for i, count in enumerate((8, 6, 5)):
+        for k in range(count):
+            angle = 2 * math.pi * (k + i * 0.4) / count
+            m.add(ball(0.075, bulb), BULBS[(k + i) % 4], (math.cos(angle) * tier_radius(i), PINE_BASE + i * PINE_STEP + 0.09, math.sin(angle) * tier_radius(i)), glow=True)
+
+
+def simple_pine(m, sides, place=(0, 0, 0), size=1):
+    """멀리서 보는 나무. 가까운 나무와 윤곽만 맞춘다."""
+    def put(profile, count, color):
+        m.add(turned([(radius * size, height * size) for radius, height in profile], count), color, place)
+    put([(0.19, 0), (0.19, 0.7)], sides // 2, BARK)
+    for i in range(PINE_TIERS):
+        low, high, wide = PINE_BASE + i * PINE_STEP, PINE_BASE + (i + 1) * PINE_STEP + 0.05, tier_radius(i)
+        put([(wide * 0.45, high), (wide, low + 0.06), (wide * 0.9, low)], sides, LEAF_DARK if i % 2 else LEAF)
+    put([(0.02, high + 0.5), (wide * 0.5, high - 0.04)], sides, SNOW)
+
+
+def far_pine(name, decorated):
+    m = Model(name + "_Far")
+    m.smooth_angle = math.radians(80)
+    simple_pine(m, 12)
+    m.add(turned([(0.6, 0), (0.3, 0.12)], 10), SNOW)
+    m.tint = shade_near_ground(1.3, (0.72, 0.76, 0.86))
+    if decorated:
+        decorate(m, 1)
+    m.save()
 
 
 def pine(name, decorated):
+    """가까이에서 보는 나무."""
     m = Model(name)
-    bark = lambda i, step: (1.1 if i % 2 else 0.92, 0)
-    m.add(turned([(0.3, 0), (0.21, 0.12), (0.18, 0.95)], 10, bark), BARK, vary=0.12)
-    pine_tiers(m, 18, 4)
-    m.add(turned([(0.62, 0), (0.5, 0.07), (0.2, 0.13)], 12), SNOW, vary=0.015)
+    m.smooth_angle = math.radians(75)
+    sides = 24
+    m.add(turned([(0.2, 0), (0.19, 0.4), (0.18, 0.95)], 14), BARK)
+    m.add(turned([(0.6, 0), (0.5, 0.07), (0.3, 0.12), (0.17, 0.14)], 16), SNOW)
+    for i in range(PINE_TIERS):
+        low, high = PINE_BASE + i * PINE_STEP, PINE_BASE + (i + 1) * PINE_STEP + 0.05
+        above = tier_radius(i + 1)
+        last = i == PINE_TIERS - 1
+        tier(m, tier_radius(i), low, high, tier_radius(i) * 0.45 if last else above * 0.74, sides, LEAF_DARK if i % 2 else LEAF)
+        if not last:  # 위층 밑에 얇게 깔린 눈
+            m.add(turned([(above * 0.5, high + 0.05), (above * 0.8, high + 0.035), (above * 0.86, high - 0.01), (above * 0.83, high - 0.05)], sides), LEDGE)
+    r, tall = tier_radius(PINE_TIERS - 1) * 0.5, PINE_STEP * 0.62
+    m.add(turned([(0.012, high + tall), (r * 0.16, high + tall * 0.975), (r * 0.27, high + tall * 0.88), (r * 0.62, high + tall * 0.42),
+                  (r * 0.98, high), (r, high - 0.05), (r * 0.88, high - 0.08)], sides), SNOW)
+    m.tint = shade_near_ground(1.3, (0.72, 0.76, 0.86))
     if decorated:
-        star = [(math.cos(a) * r, math.sin(a) * r) for a, r in ((math.pi / 2 + math.pi * k / 5, 0.2 if k % 2 == 0 else 0.09) for k in range(10))]
-        m.add(prism(star, 0.08), GOLD, (0, 3.6, 0), glow=True)
-        for tier, count in ((0, 9), (1, 8), (2, 6)):
-            step = 2.5 / 4
-            radius = 1.08 * (1 - tier / 4 * 0.78)
-            for k in range(count):
-                angle = 2 * math.pi * (k + tier * 0.4) / count
-                place = (math.cos(angle) * radius * 0.96, 0.75 + tier * step * 0.94 + 0.1, math.sin(angle) * radius * 0.96)
-                m.add(ball(0.065, 1), BULBS[(k + tier) % 4], place, glow=True)
+        decorate(m, 2)
     m.save()
 
 
@@ -358,8 +364,8 @@ def lamp():
         a = 2 * math.pi * k / 6
         m.add(tube([(math.cos(a) * 0.115, 2.5, math.sin(a) * 0.115), (math.cos(a) * 0.178, 2.88, math.sin(a) * 0.178)], 0.014, 4), IRON)
     m.add(turned([(0.23, 2.88), (0.22, 2.93), (0.07, 3.06), (0.02, 3.16)], 6), IRON)
-    m.add(turned([(0.2, 2.94), (0.19, 3.0), (0.09, 3.11), (0.02, 3.16)], 10), SNOW, vary=0.015)
-    m.add(turned([(0.42, 0), (0.3, 0.08), (0.14, 0.12)], 10), SNOW, vary=0.015)
+    m.add(turned([(0.2, 2.94), (0.19, 3.0), (0.09, 3.11), (0.02, 3.16)], 10), SNOW)
+    m.add(turned([(0.42, 0), (0.3, 0.08), (0.14, 0.12)], 10), SNOW)
     wreath(m, (0, 1.95, 0.08), 0.2)
     m.save()
 
@@ -369,10 +375,10 @@ def gift_box(m, size, box_color, ribbon, move=(0, 0, 0), turn=0):
     def at(x, y, z):
         return Vector(move) + Euler((0, math.radians(turn), 0)).to_matrix() @ Vector((x, y, z))
     x, y, z = size
-    m.add(box(x, y * 0.8, z, 0.02), box_color, at(0, y * 0.4, 0), spin)
-    m.add(box(x * 1.08, y * 0.24, z * 1.08, 0.025), box_color, at(0, y * 0.86, 0), spin)
-    m.add(box(x * 0.17, y * 1.0, z * 1.1, 0.01), ribbon, at(0, y * 0.5, 0), spin)
-    m.add(box(x * 1.1, y * 1.0, z * 0.17, 0.01), ribbon, at(0, y * 0.5, 0), spin)
+    m.add(box(x, y * 0.8, z), box_color, at(0, y * 0.4, 0), spin)
+    m.add(box(x * 1.08, y * 0.24, z * 1.08), box_color, at(0, y * 0.86, 0), spin)
+    m.add(box(x * 0.17, y * 1.0, z * 1.1), ribbon, at(0, y * 0.5, 0), spin)
+    m.add(box(x * 1.1, y * 1.0, z * 0.17), ribbon, at(0, y * 0.5, 0), spin)
     bow(m, at(0, y * 1.08, 0), min(x, z) * 0.38, ribbon, spin)
 
 
@@ -385,20 +391,20 @@ def gifts():
 
 def cart():
     m = Model("GiftCart")
-    m.add(box(0.84, 0.08, 1.16, 0.02), WOOD, (0, 0.4, 0))
+    m.add(box(0.84, 0.08, 1.16), WOOD, (0, 0.4, 0))
     for x in (-0.42, 0.42):
         for y in (0.52, 0.68):
-            m.add(box(0.05, 0.13, 1.2, 0.02), RED, (x, y, 0))
+            m.add(box(0.05, 0.13, 1.2), RED, (x, y, 0))
         for z in (-0.52, 0.52):
-            m.add(box(0.08, 0.46, 0.08, 0.02), DARK_WOOD, (x, 0.58, z))
-        m.add(box(0.055, 0.055, 1.0, 0.015), WOOD, (x * 0.76, 0.6, 1.0))
+            m.add(box(0.08, 0.46, 0.08), DARK_WOOD, (x, 0.58, z))
+        m.add(box(0.055, 0.055, 1.0), WOOD, (x * 0.76, 0.6, 1.0))
         circle = [(x * 1.18, 0.3 + math.cos(a) * 0.27, math.sin(a) * 0.27) for a in (2 * math.pi * k / 16 for k in range(16))]
         m.add(tube(circle, 0.035, 5, True), DARK_WOOD)
         for k in range(3):
             m.add(box(0.035, 0.52, 0.045, 0), WOOD, (x * 1.18, 0.3, 0), (60 * k, 0, 0))
         m.add(ball(0.06, 1), GOLD, (x * 1.22, 0.3, 0))
     for z in (-0.56, 0.56):
-        m.add(box(0.8, 0.26, 0.05, 0.02), RED, (0, 0.6, z))
+        m.add(box(0.8, 0.26, 0.05), RED, (0, 0.6, z))
     m.add(tube([(-0.36, 0.3, 0), (0.36, 0.3, 0)], 0.03, 6), DARK_WOOD)
     gift_box(m, (0.38, 0.4, 0.38), GREEN, GOLD, (-0.17, 0.45, 0.28), 12)
     gift_box(m, (0.34, 0.5, 0.34), CREAM, RED, (0.2, 0.45, 0.22), -10)
@@ -478,6 +484,7 @@ def snow_tint(x, y, z):
 
 def ground():
     m = Model("Ground")
+    m.flat = True
     m.smooth_angle = math.pi
     sides, fine = 120, 240  # 길 주변만 촘촘하다.
     # 눈 가장자리에서 잰 거리. 줄이 가장자리 선을 따라가야 둔덕이 매끈하다.
@@ -509,7 +516,7 @@ def ground():
                 part.faces.new((a[i], a[j], b[2 * j], b[2 * i + 1], b[2 * i]))
             else:
                 part.faces.new((a[2 * i], a[2 * i + 1], a[2 * j], b[j], b[i]))
-    m.add(part, SNOW, vary=0)
+    m.add(part, SNOW)
     m.tint = snow_tint
     m.save()
 
@@ -528,6 +535,7 @@ def wedge(inner, outer, start, end, bottom, top, edge):
 def path_tiles():
     """눈길 바닥에 깔린 타일. 눈에 다 덮이는 것은 만들지 않는다."""
     m = Model("PathTiles")
+    m.flat = True
     rows, wide, gap = 3, 1.32, 0.035
     for row in range(rows):
         inner = TRACK_RADIUS - wide / 2 + wide / rows * row
@@ -538,7 +546,7 @@ def path_tiles():
             top = -TRACK_DEPTH + m.random.uniform(-0.006, 0.006)
             corners = [(math.cos(a) * r, math.sin(a) * r) for r in (inner, (inner + outer) / 2, outer) for a in (start, (start + end) / 2, end)]
             if min(ground_height(x, z) for x, z in corners) < top:
-                m.add(wedge(inner + gap / 2, outer - gap / 2, start + gap / 2 / inner, end - gap / 2 / inner, top - 0.05, top, 0.012), PATH_TILE, vary=0.14)
+                m.add(wedge(inner + gap / 2, outer - gap / 2, start + gap / 2 / inner, end - gap / 2 / inner, top - 0.05, top, 0.012), PATH_TILE, vary=0.02)
     m.save()
 
 
@@ -549,15 +557,16 @@ def tree_curb():
     for k in range(count):
         start, end = (2 * math.pi * (k + side) / count for side in (0.03, 0.97))
         top = 0.17 + m.random.uniform(-0.012, 0.012)
-        m.add(wedge(inner, outer + m.random.uniform(-0.015, 0.015), start, end, -0.06, top, 0.03), CURB, vary=0.09)
+        m.add(wedge(inner, outer + m.random.uniform(-0.015, 0.015), start, end, -0.06, top, 0.03), CURB, vary=0.015)
         if k % 5 not in (1, 4):
-            m.add(wedge(inner + 0.01, outer - 0.01, start - 0.02, end + 0.02, top - 0.02, top + m.random.uniform(0.04, 0.06), 0.035), SNOW, vary=0.01)
+            m.add(wedge(inner + 0.01, outer - 0.01, start - 0.02, end + 0.02, top - 0.02, top + m.random.uniform(0.04, 0.06), 0.035), SNOW)
     m.save()
 
 
 def forest():
-    """광장 바깥 언덕의 나무들. 가까이 갈 수 없어 간단하게 만든다."""
+    """광장 바깥 언덕의 나무들. 가까이 갈 수 없어서, 가까운 나무와 윤곽만 맞추고 면을 줄인다."""
     m = Model("Forest")
+    m.smooth_angle = math.radians(80)
     spots = []
     while len(spots) < 40:
         angle, distance = m.random.uniform(0, 2 * math.pi), m.random.uniform(18, 33)
@@ -566,27 +575,28 @@ def forest():
             spots.append((x, z))
     for x, z in spots:
         size = m.random.uniform(1.0, 1.7)
-        base = ground_height(x, z) - 0.1
-        m.add(turned([(0.2 * size, 0), (0.17 * size, 0.9 * size)], 5), BARK, (x, base, z))
-        pine_tiers(m, 7, 3, move=(x, base, z), scale=size)
+        simple_pine(m, 8, (x, ground_height(x, z) - 0.1, z), size)
     m.save()
 
 
 def snow_pile():
     m = Model("SnowPile")
+    m.smooth_angle = math.pi
     for x, z, radius, squash in ((0, 0, 0.6, 0.42), (0.55, 0.1, 0.4, 0.45), (-0.5, 0.12, 0.42, 0.36)):
-        m.add(ball(radius, 2, squash), SNOW, (x, 0, z), vary=0.01)
+        m.add(ball(radius, 2, squash), SNOW, (x, 0, z))
     m.save()
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 OUT.mkdir(parents=True, exist_ok=True)
-house("HouseCream", 3.5, 2.8, 2.3, 42, "EAD2AE", RED, DARK_WOOD)
-house("HouseRed", 3.5, 2.8, 2.3, 42, "B5564C", GREEN, CREAM)
-house("HouseBlue", 3.1, 2.8, 2.7, 50, "6F8FB5", GOLD, CREAM)
-house("HouseGreen", 3.1, 2.8, 2.7, 50, "7FA08A", RED, DARK_WOOD)
-pine("Pine", False)
-pine("PineDecorated", True)
+for far in (False, True):
+    house("HouseCream", 3.5, 2.8, 2.3, 42, "EAD2AE", RED, DARK_WOOD, far)
+    house("HouseRed", 3.5, 2.8, 2.3, 42, "B5564C", GREEN, CREAM, far)
+    house("HouseBlue", 3.1, 2.8, 2.7, 50, "6F8FB5", GOLD, CREAM, far)
+    house("HouseGreen", 3.1, 2.8, 2.7, 50, "7FA08A", RED, DARK_WOOD, far)
+for make in (pine, far_pine):
+    make("Pine", False)
+    make("PineDecorated", True)
 lamp()
 gifts()
 cart()

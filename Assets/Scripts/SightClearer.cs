@@ -17,7 +17,7 @@ public class SightClearer : MonoBehaviour
     [SerializeField] Vector2[] lookPoints = { new(0f, 0.05f), new(-0.9f, 0.3f), new(0f, 0.3f), new(0.9f, 0.3f), new(-0.6f, 0.6f), new(0f, 0.6f), new(0.6f, 0.6f), new(0f, 0.85f), new(0f, 1f) };
     [SerializeField] float treeRadius = 0.85f;
 
-    readonly HashSet<Renderer> hidden = new();
+    readonly HashSet<SightBlocker> hidden = new();
     bool clearing;
     float faded;
 
@@ -25,7 +25,7 @@ public class SightClearer : MonoBehaviour
     public bool IsRestored => hidden.Count == 0;
 
     /// <summary>wall이 숨긴 집이나 나무의 충돌체인지.</summary>
-    public bool Hides(Collider wall) => wall.GetComponentInChildren<SightBlocker>() is SightBlocker blocker && hidden.Contains(blocker.Look);
+    public bool Hides(Collider wall) => wall.GetComponentInChildren<SightBlocker>() is SightBlocker blocker && hidden.Contains(blocker);
 
     public void Clear(Vector3 eye, Npc tree)
     {
@@ -36,7 +36,8 @@ public class SightClearer : MonoBehaviour
             Vector3 point = tree.transform.position + side * part.x + Vector3.up * (tree.Height * part.y);
             // 눈이 나뭇가지 속에 있어도 찾아내려고 트리에서 눈 쪽으로 살핀다.
             foreach (RaycastHit hit in Physics.RaycastAll(point, eye - point, Vector3.Distance(eye, point), blockerLayers, QueryTriggerInteraction.Collide))
-                if (hit.collider.TryGetComponent(out SightBlocker blocker) && hidden.Add(blocker.Look)) blocker.Look.sharedMaterial = fading;
+                if (hit.collider.TryGetComponent(out SightBlocker blocker) && hidden.Add(blocker))
+                    foreach (Renderer look in blocker.Looks) look.sharedMaterial = fading;
         }
         clearing = true;
     }
@@ -49,7 +50,8 @@ public class SightClearer : MonoBehaviour
         faded = Mathf.MoveTowards(faded, clearing ? 1f : 0f, Time.deltaTime / fadeTime);
         Shader.SetGlobalFloat(Fade, faded);
         // 다 사라지면 그림자만 남긴다. 그림자까지 없애면 땅의 밝기가 갑자기 바뀐다.
-        foreach (Renderer look in hidden) look.shadowCastingMode = faded == 1f ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
+        foreach (SightBlocker blocker in hidden)
+            foreach (Renderer look in blocker.Looks) look.shadowCastingMode = faded == 1f ? ShadowCastingMode.ShadowsOnly : ShadowCastingMode.On;
         if (faded == 0f && !clearing) ShowAll();
     }
 
@@ -57,8 +59,9 @@ public class SightClearer : MonoBehaviour
 
     void ShowAll()
     {
-        foreach (Renderer look in hidden)
-            if (look != null) (look.sharedMaterial, look.shadowCastingMode) = (solid, ShadowCastingMode.On);
+        foreach (SightBlocker blocker in hidden)
+            foreach (Renderer look in blocker.Looks)
+                if (look != null) (look.sharedMaterial, look.shadowCastingMode) = (solid, ShadowCastingMode.On);
         hidden.Clear();
         (clearing, faded) = (false, 0f);
         Shader.SetGlobalFloat(Fade, 0f);
